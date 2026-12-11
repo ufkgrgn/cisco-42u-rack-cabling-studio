@@ -28,10 +28,14 @@ export const VirtualizedCatalogList: React.FC<VirtualizedCatalogListProps> = ({
     if (!el) return;
 
     const updateHeight = () => {
-      setViewportHeight(el.clientHeight);
+      if (el.clientHeight > 0) {
+        setViewportHeight(el.clientHeight);
+      }
     };
 
     updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+
     const ro = new ResizeObserver(updateHeight);
     ro.observe(el);
 

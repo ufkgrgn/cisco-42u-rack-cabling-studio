@@ -1,0 +1,360 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const PREVIEW_PORT = 4179;
+const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}/studio.html`;
+
+async function waitForServer(url, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // Server not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Timed out waiting for Vite preview server at ${url}`);
+}
+
+async function launchBrowser() {
+  const launchAttempts = [
+    { headless: true },
+    { headless: true, channel: 'msedge' },
+    { headless: true, channel: 'chrome' },
+  ];
+
+  let lastErr;
+  for (const opts of launchAttempts) {
+    try {
+      return await chromium.launch(opts);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new Error('Unable to launch Playwright Chromium browser');
+}
+
+function createSampleMobileProjectJson() {
+  const now = new Date().toISOString();
+  return JSON.stringify({
+    schemaVersion: 3,
+    id: 'proj-e2e-mobile',
+    name: 'E2E Mobile Field Site',
+    metadata: {
+      createdAt: now,
+      updatedAt: now,
+      author: 'E2E Verifier',
+      generator: 'RackStudio v4',
+    },
+    activeRackId: 'rack-1',
+    racks: [
+      {
+        id: 'rack-1',
+        name: 'MDF Cabinet A1',
+        totalU: 42,
+        widthMm: 600,
+        depthMm: 1000,
+        maxLoadKg: 1000,
+        positionX: 0,
+        devices: [
+          {
+            instanceId: 'dev-sw-1',
+            catalogId: 'cisco-catalyst-9300-48p',
+            rackId: 'rack-1',
+            startU: 10,
+            uHeight: 1,
+            face: 'front',
+            customLabel: 'Core Switch 01',
+            assetTag: 'AST-SW-01',
+          },
+          {
+            instanceId: 'dev-pp-1',
+            catalogId: 'patch-cat6a-24-stp',
+            rackId: 'rack-1',
+            startU: 20,
+            uHeight: 1,
+            face: 'front',
+            customLabel: 'Patch Panel 01',
+            assetTag: 'AST-PP-01',
+          },
+        ],
+      },
+    ],
+    cables: [
+      {
+        id: 'cbl-e2e-1',
+        from: {
+          rackId: 'rack-1',
+          deviceInstanceId: 'dev-sw-1',
+          portId: 'port_1',
+          face: 'front',
+        },
+        to: {
+          rackId: 'rack-1',
+          deviceInstanceId: 'dev-pp-1',
+          portId: 'pt_1',
+          face: 'front',
+        },
+        color: '#2563eb',
+        category: 'copper',
+        routingStyle: 'structured',
+        lengthMeters: 1.5,
+      },
+    ],
+    customCatalog: {},
+  });
+}
+
+function attachErrorCollectors(page) {
+  const consoleErrors = [];
+  const pageErrors = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const loc = msg.location();
+      consoleErrors.push(loc?.url ? `${msg.text()} (${loc.url})` : msg.text());
+    }
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) {
+      consoleErrors.push(`HTTP ${res.status()} ${res.url()}`);
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message || String(err));
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+
+  return { consoleErrors, pageErrors };
+}
+
+async function runDesktopE2E(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+
+  try {
+    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+
+    await page.waitForSelector('[data-testid="desktop-studio-shell"][data-viewport-tier="desktop"]');
+    await page.waitForSelector('[data-testid="studio-viewport"][data-engine-status="ready"]', {
+      timeout: 15_000,
+    });
+
+    const canvasBox = await page.locator('[data-testid="studio-canvas"]').boundingBox();
+    assert.ok(canvasBox && canvasBox.width > 300 && canvasBox.height > 300, 'Desktop canvas has non-zero bounds');
+
+    // Mount a device from catalog
+    const mountBtn = page.locator('[data-device-id] button:has-text("Mount")').first();
+    await mountBtn.waitFor({ state: 'visible' });
+    await mountBtn.click();
+
+    await page.waitForSelector('footer:has-text("Mounted Devices: 1")');
+
+    // Open Ctrl+K Command Palette and close with Escape
+    await page.keyboard.press('Control+k');
+    const paletteDialog = page.locator('[role="dialog"][aria-label="Command Palette"]');
+    await paletteDialog.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await paletteDialog.waitFor({ state: 'hidden' });
+
+    // Open NetBox YAML modal & import sample Cisco YAML
+    await page.click('[data-testid="header-netbox-import-btn"]');
+    const netboxDialog = page.locator('[role="dialog"][aria-label="Import NetBox Device Type"]');
+    await netboxDialog.waitFor({ state: 'visible' });
+    await netboxDialog.locator('button:has-text("Load Sample")').click();
+    await netboxDialog.locator('[data-testid="netbox-preview-model"]').waitFor({ state: 'visible' });
+    await netboxDialog.locator('button:has-text("Import Device")').click();
+    await netboxDialog.waitFor({ state: 'hidden' });
+
+    // Verify imported NetBox device appears in catalog search
+    const catalogSearch = page.locator('input[placeholder*="Ara"]').first();
+    if (await catalogSearch.count()) {
+      await catalogSearch.fill('Catalyst 9300-24P');
+      await page.locator('[data-device-id="cisco-catalyst-9300-24p"]').waitFor({ state: 'visible' });
+      await catalogSearch.fill('');
+    }
+
+    // Open Cables tab (VirtualizedCableSchedule)
+    await page.click('[data-testid="sidebar-tab-schedule"]');
+    await page.waitForSelector('[data-testid="virtualized-cable-schedule"]');
+
+    // Open Details tab (ContextualInspector)
+    await page.click('[data-testid="sidebar-tab-inspector"]');
+    await page.waitForSelector('[data-testid="contextual-inspector"]');
+    await page.waitForSelector('[data-testid="device-inspector"]');
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    assert.ok(
+      overflow.scrollWidth <= overflow.clientWidth,
+      `Desktop horizontal overflow: scrollWidth=${overflow.scrollWidth} > clientWidth=${overflow.clientWidth}`
+    );
+
+    assert.deepEqual(consoleErrors, [], `Desktop console errors: ${consoleErrors.join('; ')}`);
+    assert.deepEqual(pageErrors, [], `Desktop page errors: ${pageErrors.join('; ')}`);
+
+    console.log('[E2E] Desktop (1440x900) PASSED');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runTabletE2E(browser) {
+  const context = await browser.newContext({ viewport: { width: 820, height: 1180 } });
+  const page = await context.newPage();
+  const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+
+  try {
+    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+
+    await page.waitForSelector('[data-testid="desktop-studio-shell"][data-viewport-tier="tablet"]');
+    await page.waitForSelector('[data-testid="studio-viewport"][data-engine-status="ready"]', {
+      timeout: 15_000,
+    });
+
+    // Open left Catalog drawer, then close via close button
+    await page.click('[data-testid="tablet-toggle-left-drawer"]');
+    await page.waitForSelector('[data-testid="tablet-left-drawer"]');
+    await page.waitForSelector('[data-testid="tablet-drawer-backdrop"]');
+    await page.click('button[aria-label="Close left drawer"]');
+    await page.locator('[data-testid="tablet-left-drawer"]').waitFor({ state: 'hidden' });
+
+    // Open right Inspector drawer, then close via backdrop
+    await page.click('[data-testid="tablet-toggle-right-drawer"]');
+    await page.waitForSelector('[data-testid="tablet-right-drawer"]');
+    await page.waitForSelector('[data-testid="contextual-inspector"]');
+    await page.click('[data-testid="tablet-drawer-backdrop"]');
+    await page.locator('[data-testid="tablet-right-drawer"]').waitFor({ state: 'hidden' });
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    assert.ok(
+      overflow.scrollWidth <= overflow.clientWidth,
+      `Tablet horizontal overflow: scrollWidth=${overflow.scrollWidth} > clientWidth=${overflow.clientWidth}`
+    );
+
+    assert.deepEqual(consoleErrors, [], `Tablet console errors: ${consoleErrors.join('; ')}`);
+    assert.deepEqual(pageErrors, [], `Tablet page errors: ${pageErrors.join('; ')}`);
+
+    console.log('[E2E] Tablet (820x1180) PASSED');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runMobileE2E(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+
+  try {
+    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+
+    // FieldMobileShell must render automatically without desktop shell/sidebar
+    await page.waitForSelector('[role="tab"]:has-text("Kabinler")');
+    assert.equal(await page.locator('[data-testid="desktop-studio-shell"]').count(), 0);
+    assert.equal(await page.locator('[data-testid="studio-sidebar"]').count(), 0);
+
+    // Import sample V3 topology via shared hidden input so mobile has devices & cables to trace/observe
+    const input = page.locator('[data-testid="shared-project-import-input"]');
+    await input.setInputFiles({
+      name: 'mobile-e2e.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(createSampleMobileProjectJson(), 'utf-8'),
+    });
+    await page.waitForSelector('header:has-text("E2E Mobile Field Site")');
+
+    // Switch through all 4 tabs and verify active state
+    await page.click('#mobile-tab-trace');
+    await page.waitForSelector('#mobile-tab-trace[aria-selected="true"]');
+    await page.waitForSelector('#mobile-tabpanel-trace');
+
+    await page.click('#mobile-tab-patch');
+    await page.waitForSelector('#mobile-tab-patch[aria-selected="true"]');
+    await page.waitForSelector('#mobile-tabpanel-patch');
+
+    // Log a field observation
+    await page.fill('#obs-note-input', 'E2E verified port label');
+    await page.click('button:has-text("Gözlemi Kaydet")');
+    await page.waitForSelector('text=Son Gözlemler (1)');
+
+    await page.click('#mobile-tab-qr');
+    await page.waitForSelector('#mobile-tab-qr[aria-selected="true"]');
+    await page.waitForSelector('#mobile-tabpanel-qr');
+
+    await page.click('#mobile-tab-racks');
+    await page.waitForSelector('#mobile-tab-racks[aria-selected="true"]');
+    await page.waitForSelector('#mobile-tabpanel-racks');
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert.ok(
+      overflow.scrollWidth <= overflow.innerWidth,
+      `Mobile horizontal overflow: scrollWidth=${overflow.scrollWidth} > innerWidth=${overflow.innerWidth}`
+    );
+
+    assert.deepEqual(consoleErrors, [], `Mobile console errors: ${consoleErrors.join('; ')}`);
+    assert.deepEqual(pageErrors, [], `Mobile page errors: ${pageErrors.join('; ')}`);
+
+    console.log('[E2E] Mobile (390x844) PASSED');
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const distStudioHtml = path.join(ROOT_DIR, 'dist', 'studio.html');
+  assert.ok(fs.existsSync(distStudioHtml), 'dist/studio.html must exist before running E2E verification (run vite build first)');
+
+  const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
+  const previewProc = spawn(
+    process.execPath,
+    [viteBin, 'preview', '--port', String(PREVIEW_PORT), '--strictPort', '--host', '127.0.0.1'],
+    { cwd: ROOT_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+
+  let serverLogs = '';
+  previewProc.stdout.on('data', (d) => { serverLogs += d.toString(); });
+  previewProc.stderr.on('data', (d) => { serverLogs += d.toString(); });
+
+  let browser;
+  try {
+    await waitForServer(BASE_URL, 15_000);
+    browser = await launchBrowser();
+
+    await runDesktopE2E(browser);
+    await runTabletE2E(browser);
+    await runMobileE2E(browser);
+
+    console.log('[E2E] All 3 viewports passed 100%!');
+  } catch (err) {
+    console.error('[E2E] Verification failed:', err);
+    if (serverLogs) console.error('[E2E] Vite preview output:\n' + serverLogs);
+    process.exitCode = 1;
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
+    if (!previewProc.killed) {
+      previewProc.kill();
+    }
+  }
+}
+
+await main();

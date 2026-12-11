@@ -1,32 +1,60 @@
-import React from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Box, Cable, Settings } from 'lucide-react';
 import { useProjectStore } from '../../core/state/projectStore';
 import { useHistoryStore } from '../../core/state/historyStore';
+import { useSelectionStore } from '../../core/state/selectionStore';
 import { PlaceDeviceCommand } from '../../core/history/commands/PlaceDeviceCommand';
+import { catalogRegistry, getCatalogItem } from '../../core/catalog/catalogRegistry';
+import { runEngineeringChecks } from '../../core/domain';
+import type { DeviceCatalogItem } from '../../core/types';
 import { CatalogBrowser } from './catalog/CatalogBrowser';
 import { CustomDeviceWizard } from './wizard/CustomDeviceWizard';
-import { Box, Cable, Settings } from 'lucide-react';
+import { ContextualInspector } from './inspector/ContextualInspector';
+import { VirtualizedCableSchedule } from './schedule/VirtualizedCableSchedule';
 
-interface SidebarProps {
-  activeTab: 'catalog' | 'wizard' | 'schedule' | 'inspector';
-  onSelectTab: (tab: 'catalog' | 'wizard' | 'schedule' | 'inspector') => void;
+export type SidebarTab = 'catalog' | 'wizard' | 'schedule' | 'inspector';
+
+export interface SidebarProps {
+  activeTab: SidebarTab;
+  onSelectTab: (tab: SidebarTab) => void;
+  className?: string;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
-  const { project } = useProjectStore();
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeTab,
+  onSelectTab,
+  className = '',
+}) => {
+  const project = useProjectStore((s) => s.project);
   const { executeCommand } = useHistoryStore();
+  const [mountNotice, setMountNotice] = useState<string | null>(null);
 
-  const activeRack = project.racks.find(r => r.id === project.activeRackId) || project.racks[0];
+  const activeRack = project.racks.find((r) => r.id === project.activeRackId) || project.racks[0];
+
+  const resolveCatalog = useCallback(
+    (catalogId: string): DeviceCatalogItem | undefined => {
+      return (
+        getCatalogItem(catalogId) ??
+        catalogRegistry.get(catalogId) ??
+        project.customCatalog[catalogId]
+      );
+    },
+    [project.customCatalog]
+  );
+
+  const engineeringSummary = useMemo(() => {
+    return runEngineeringChecks(project, resolveCatalog).summary;
+  }, [project, resolveCatalog]);
 
   const handleQuickMount = (catalogId: string, uHeight: number) => {
     if (!activeRack) return;
 
-    // Find first available slot
     const totalU = activeRack.totalU;
     let foundU: number | null = null;
 
     for (let u = 1; u <= totalU - uHeight + 1; u++) {
       const endU = u + uHeight - 1;
-      const collision = activeRack.devices.some(d => {
+      const collision = activeRack.devices.some((d) => {
         if (d.face !== 'front') return false;
         const dEnd = d.startU + d.uHeight - 1;
         return Math.max(u, d.startU) <= Math.min(endU, dEnd);
@@ -38,107 +66,175 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
     }
 
     if (foundU !== null) {
-      executeCommand(new PlaceDeviceCommand({
-        rackId: activeRack.id,
-        catalogId,
-        startU: foundU,
-        face: 'front'
-      }));
+      const result = executeCommand(
+        new PlaceDeviceCommand({
+          rackId: activeRack.id,
+          catalogId,
+          startU: foundU,
+          face: 'front',
+        })
+      );
+      if (result.success) {
+        const updatedRack = useProjectStore
+          .getState()
+          .project.racks.find((r) => r.id === activeRack.id);
+        const mounted = updatedRack?.devices.find(
+          (d) => d.catalogId === catalogId && d.startU === foundU && d.face === 'front'
+        );
+        if (mounted) {
+          useSelectionStore.getState().setActiveRack(activeRack.id);
+          useSelectionStore.getState().select('device', mounted.instanceId);
+        }
+        setMountNotice(null);
+      } else if (result.error) {
+        setMountNotice(result.error);
+        setTimeout(() => setMountNotice(null), 4000);
+      }
     } else {
-      alert(`No free ${uHeight}U slot available in ${activeRack.name}`);
+      const msg = `No free ${uHeight}U slot available in ${activeRack.name}`;
+      setMountNotice(msg);
+      setTimeout(() => setMountNotice((prev) => (prev === msg ? null : prev)), 4000);
     }
   };
 
   return (
-    <aside className="w-80 bg-[#111827] border-r border-[#374151] flex flex-col z-10 select-none">
+    <aside
+      data-testid="studio-sidebar"
+      className={`w-80 border-r flex flex-col min-h-0 overflow-hidden z-10 select-none shrink-0 ${className}`}
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-color)',
+        color: 'var(--text-primary)',
+      }}
+    >
       {/* Tab Navigation */}
-      <div className="flex border-b border-[#374151] bg-[#0d121f]">
+      <div
+        role="tablist"
+        aria-label="Sidebar sections"
+        className="flex border-b shrink-0"
+        style={{
+          borderColor: 'var(--border-color)',
+          backgroundColor: 'var(--bg-primary)',
+        }}
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'catalog' || activeTab === 'wizard'}
+          data-testid="sidebar-tab-catalog"
           onClick={() => onSelectTab('catalog')}
-          className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-            activeTab === 'catalog'
-              ? 'text-[#38bdf8] border-b-2 border-[#38bdf8] bg-[#111827]'
-              : 'text-gray-400 hover:text-gray-200'
-          }`}
+          className="flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer"
+          style={{
+            borderColor:
+              activeTab === 'catalog' || activeTab === 'wizard'
+                ? 'var(--accent)'
+                : 'transparent',
+            color:
+              activeTab === 'catalog' || activeTab === 'wizard'
+                ? 'var(--accent)'
+                : 'var(--text-muted)',
+            backgroundColor:
+              activeTab === 'catalog' || activeTab === 'wizard'
+                ? 'var(--bg-surface)'
+                : 'transparent',
+          }}
         >
           <Box className="w-3.5 h-3.5" />
           <span>Catalog</span>
         </button>
+
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'schedule'}
+          data-testid="sidebar-tab-schedule"
           onClick={() => onSelectTab('schedule')}
-          className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-            activeTab === 'schedule'
-              ? 'text-[#38bdf8] border-b-2 border-[#38bdf8] bg-[#111827]'
-              : 'text-gray-400 hover:text-gray-200'
-          }`}
+          className="flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer"
+          style={{
+            borderColor: activeTab === 'schedule' ? 'var(--accent)' : 'transparent',
+            color: activeTab === 'schedule' ? 'var(--accent)' : 'var(--text-muted)',
+            backgroundColor: activeTab === 'schedule' ? 'var(--bg-surface)' : 'transparent',
+          }}
         >
           <Cable className="w-3.5 h-3.5" />
           <span>Cables</span>
+          {project.cables.length > 0 && (
+            <span
+              className="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {project.cables.length}
+            </span>
+          )}
         </button>
+
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'inspector'}
+          data-testid="sidebar-tab-inspector"
           onClick={() => onSelectTab('inspector')}
-          className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-            activeTab === 'inspector'
-              ? 'text-[#38bdf8] border-b-2 border-[#38bdf8] bg-[#111827]'
-              : 'text-gray-400 hover:text-gray-200'
-          }`}
+          className="flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer"
+          style={{
+            borderColor: activeTab === 'inspector' ? 'var(--accent)' : 'transparent',
+            color: activeTab === 'inspector' ? 'var(--accent)' : 'var(--text-muted)',
+            backgroundColor: activeTab === 'inspector' ? 'var(--bg-surface)' : 'transparent',
+          }}
         >
           <Settings className="w-3.5 h-3.5" />
           <span>Details</span>
+          {engineeringSummary.total > 0 && (
+            <span
+              data-testid="sidebar-issues-badge"
+              className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-semibold"
+              style={{
+                backgroundColor:
+                  engineeringSummary.errors > 0
+                    ? 'var(--status-danger)'
+                    : engineeringSummary.warnings > 0
+                      ? 'var(--status-warn)'
+                      : 'var(--accent)',
+                color: 'var(--text-on-accent)',
+              }}
+            >
+              {engineeringSummary.total}
+            </span>
+          )}
         </button>
       </div>
 
+      {mountNotice && (
+        <div
+          role="alert"
+          className="mx-2 mt-2 px-2.5 py-1.5 rounded border text-[11px]"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--status-warn)',
+            color: 'var(--status-warn)',
+          }}
+        >
+          {mountNotice}
+        </div>
+      )}
+
       {/* Tab Contents */}
-      {activeTab === 'catalog' && (
-        <CatalogBrowser onQuickMount={handleQuickMount} />
-      )}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {activeTab === 'catalog' && <CatalogBrowser onQuickMount={handleQuickMount} />}
 
-      {activeTab === 'wizard' && (
-        <>
-          <CustomDeviceWizard
-            isOpen={true}
-            onClose={() => onSelectTab('catalog')}
-          />
-          <CatalogBrowser onQuickMount={handleQuickMount} />
-        </>
-      )}
+        {activeTab === 'wizard' && (
+          <>
+            <CustomDeviceWizard isOpen={true} onClose={() => onSelectTab('catalog')} />
+            <CatalogBrowser onQuickMount={handleQuickMount} />
+          </>
+        )}
 
-      {activeTab === 'schedule' && (
-        <div className="flex-1 p-3 overflow-y-auto text-xs text-gray-300">
-          <h3 className="font-semibold text-white mb-2">Connected Cables ({project.cables.length})</h3>
-          {project.cables.length === 0 ? (
-            <p className="text-gray-500 italic">No cable runs connected yet.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {project.cables.map(c => (
-                <div key={c.id} className="p-2 rounded bg-[#161f30] border border-[#232f45] text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold" style={{ color: c.color }}>{c.id}</span>
-                    <span className="capitalize text-gray-400">{c.category}</span>
-                  </div>
-                  <div className="text-gray-400 mt-0.5">
-                    From: {c.from.deviceInstanceId}:{c.from.portId}
-                  </div>
-                  <div className="text-gray-400">
-                    To: {c.to.deviceInstanceId}:{c.to.portId}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        {activeTab === 'schedule' && <VirtualizedCableSchedule />}
 
-      {activeTab === 'inspector' && (
-        <div className="flex-1 p-3 overflow-y-auto text-xs text-gray-300">
-          <h3 className="font-semibold text-white mb-2">Inspector Details</h3>
-          <div className="p-2.5 rounded bg-[#161f30] border border-[#232f45] space-y-1 text-[11px]">
-            <div>Rack: <b className="text-white">{activeRack?.name}</b></div>
-            <div>Total Height: <b className="text-white">{activeRack?.totalU}U</b></div>
-            <div>Occupied Slots: <b className="text-white">{activeRack?.devices.length}</b> devices</div>
-          </div>
-        </div>
-      )}
+        {activeTab === 'inspector' && <ContextualInspector />}
+      </div>
     </aside>
   );
 };
