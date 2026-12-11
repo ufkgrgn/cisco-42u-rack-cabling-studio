@@ -3,7 +3,9 @@ import { PortInteractionController } from '../../src/engine/interaction/PortInte
 import { SceneGraph } from '../../src/engine/scene/SceneGraph';
 import { LODTier } from '../../src/engine/scene/types';
 import { EngineBridge } from '../../src/engine/bridge/EngineBridge';
-import { buildCableRouteInput } from '../../src/engine/canvas/PixiCanvas';
+import { PixiCanvas, buildCableRouteInput } from '../../src/engine/canvas/PixiCanvas';
+import type { CableWorkerClient } from '../../src/engine/cabling/cableWorkerClient';
+import type { PackedCableGeometry } from '../../src/engine/cabling/types';
 import { routeCablesPacked } from '../../src/engine/cabling/cableRouter';
 import { makePortKey } from '../../src/engine/spatial/worldGeometry';
 import { useProjectStore } from '../../src/core/state/projectStore';
@@ -489,6 +491,178 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
       expect(sceneGraph.worldContainer.destroyed).toBe(true);
 
       controller.dispose();
+    });
+
+    it('drops stale in-flight cableWorkerClient.route promises after syncCables([]) clear', async () => {
+      const cable1: CableRun = {
+        id: 'cbl-race-1',
+        from: { rackId: 'rack-1', deviceInstanceId: 'sw-1', portId: 'ge1', face: 'front' },
+        to: { rackId: 'rack-1', deviceInstanceId: 'pp-1', portId: 'p1', face: 'front' },
+        color: '#2563eb',
+        category: 'copper',
+        routingStyle: 'structured',
+      };
+      const cable2: CableRun = {
+        id: 'cbl-race-2',
+        from: { rackId: 'rack-1', deviceInstanceId: 'sw-1', portId: 'ge2', face: 'front' },
+        to: { rackId: 'rack-1', deviceInstanceId: 'pp-1', portId: 'p2', face: 'front' },
+        color: '#22c55e',
+        category: 'copper',
+        routingStyle: 'structured',
+      };
+
+      const project = createTestProject([cable1]);
+      const sceneGraph = new SceneGraph();
+      sceneGraph.syncRacks(project.racks, catalog);
+
+      const portInteraction = new PortInteractionController({ bridge });
+      const geometry = portInteraction.rebuildPortIndex(project.racks, catalog, 'front');
+      const packed1 = routeCablesPacked(buildCableRouteInput(geometry, [cable1]));
+      const packed2 = routeCablesPacked(buildCableRouteInput(geometry, [cable2]));
+
+      const pendingResolvers: Array<(geom: PackedCableGeometry) => void> = [];
+      const mockWorkerClient = {
+        route: vi.fn(
+          () =>
+            new Promise<PackedCableGeometry>((resolve) => {
+              pendingResolvers.push(resolve);
+            })
+        ),
+        dispose: vi.fn(),
+      };
+
+      const canvas = new PixiCanvas({
+        container: { clientWidth: 800, clientHeight: 600 } as HTMLElement,
+        canvas: {} as HTMLCanvasElement,
+      });
+      canvas.sceneGraph = sceneGraph;
+      canvas.portInteraction = portInteraction;
+      canvas.cableWorkerClient = mockWorkerClient as unknown as CableWorkerClient;
+
+      const callSyncCables = (cables: CableRun[]) => {
+        (canvas as unknown as { syncCables(items: CableRun[]): void }).syncCables(cables);
+      };
+
+      // 1. Start slow route for cable1, then clear with empty array
+      callSyncCables([cable1]);
+      expect(pendingResolvers).toHaveLength(1);
+
+      callSyncCables([]);
+      expect(sceneGraph.cableBatchRenderer.getStats().totalCables).toBe(0);
+
+      // Older slower promise resolves -> must be a no-op and NOT overwrite cleared geometry
+      pendingResolvers[0]!(packed1);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(sceneGraph.cableBatchRenderer.getStats().totalCables).toBe(0);
+
+      // 2. Start slow route for cable1, then newer fast route for cable2
+      callSyncCables([cable1]);
+      callSyncCables([cable2]);
+      expect(pendingResolvers).toHaveLength(3);
+
+      // Newer promise resolves first -> applies cable2
+      pendingResolvers[2]!(packed2);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(sceneGraph.cableBatchRenderer.getStats().totalCables).toBe(1);
+      expect(sceneGraph.cableBatchRenderer.getRackBatch('rack-1')).toBeDefined();
+      const buildGenAfter2 = sceneGraph.cableBatchRenderer.getBuildGeneration();
+
+      const midIdx2 = packed2.vertexOffsets[0]! + Math.floor(packed2.vertexCounts[0]! / 2);
+      const midX2 = packed2.vertices[midIdx2 * 2]!;
+      const midY2 = packed2.vertices[midIdx2 * 2 + 1]!;
+      expect(portInteraction.handlePointerMove(midX2, midY2, 1.0).hoveredCableId).toBe('cbl-race-2');
+
+      // Stale older promise resolves afterwards -> ignored, cable2 stays intact without rebuild
+      pendingResolvers[1]!(packed1);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(sceneGraph.cableBatchRenderer.getStats().totalCables).toBe(1);
+      expect(sceneGraph.cableBatchRenderer.getBuildGeneration()).toBe(buildGenAfter2);
+      expect(portInteraction.handlePointerMove(midX2, midY2, 1.0).hoveredCableId).toBe('cbl-race-2');
+
+      canvas.destroy();
+    });
+
+    it('time-slices cold DETAILED builds in updateViewport() while keeping direct setLOD/applyLOD synchronous', () => {
+      const racks: RackModel[] = [0, 1, 2].map((rIdx) => ({
+        id: `rack_${rIdx}`,
+        name: `Rack ${rIdx}`,
+        totalU: 42,
+        widthMm: 600,
+        depthMm: 1000,
+        maxLoadKg: 1000,
+        positionX: rIdx * 754,
+        devices: [1, 2, 3, 4].map((u) => ({
+          instanceId: `dev_r${rIdx}_u${u}`,
+          catalogId: 'test-switch-24',
+          rackId: `rack_${rIdx}`,
+          startU: u,
+          uHeight: 1,
+          face: 'front' as const,
+        })),
+      }));
+
+      const sceneGraph = new SceneGraph();
+      sceneGraph.syncRacks(racks, catalog);
+
+      // Advance simulated performance.now() by 5ms on each call so each frame builds 1 device under 4ms budget
+      let simNow = 0;
+      const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => {
+        simNow += 5;
+        return simNow;
+      });
+
+      try {
+        const frame1 = sceneGraph.updateViewport(3000, 1500, 1.5, (sx, sy) => ({ x: sx, y: sy }));
+        expect(frame1.lodChanged).toBe(true);
+        expect(frame1.pendingDetailBuilds).toBe(true);
+        expect(sceneGraph.hasPendingDetailBuilds()).toBe(true);
+
+        const allDevices = Array.from(sceneGraph.rackContainers.values()).flatMap((r) =>
+          Array.from(r.deviceMap.values())
+        );
+        expect(allDevices).toHaveLength(12);
+
+        // Racks & devices immediately reflect DETAILED visibility, while only 1 device built on frame 1
+        for (const rack of sceneGraph.rackContainers.values()) {
+          expect(rack.currentLOD).toBe(LODTier.DETAILED);
+        }
+        for (const dev of allDevices) {
+          expect(dev.detailedView.visible).toBe(true);
+          expect(dev.standardView.visible).toBe(true);
+        }
+        const builtAfterFrame1 = allDevices.filter((d) => d.isDetailedBuilt).length;
+        expect(builtAfterFrame1).toBe(1);
+
+        // Subsequent updateViewport ticks drain remaining 11 devices cleanly
+        let ticks = 1;
+        while (sceneGraph.hasPendingDetailBuilds() && ticks < 20) {
+          sceneGraph.updateViewport(3000, 1500, 1.5, (sx, sy) => ({ x: sx, y: sy }));
+          ticks++;
+        }
+        expect(ticks).toBe(12);
+        expect(sceneGraph.hasPendingDetailBuilds()).toBe(false);
+        expect(allDevices.every((d) => d.isDetailedBuilt)).toBe(true);
+      } finally {
+        perfSpy.mockRestore();
+      }
+
+      // Direct applyLOD(..., true) on fresh SceneGraph remains synchronous
+      const syncGraph = new SceneGraph();
+      syncGraph.syncRacks(racks, catalog);
+      syncGraph.lodManager.evaluateScale(1.5);
+      syncGraph.lodManager.applyLOD(syncGraph.rackContainers.values(), true);
+      expect(syncGraph.hasPendingDetailBuilds()).toBe(false);
+      for (const rack of syncGraph.rackContainers.values()) {
+        for (const dev of rack.deviceMap.values()) {
+          expect(dev.isDetailedBuilt).toBe(true);
+        }
+      }
+
+      sceneGraph.destroy();
+      syncGraph.destroy();
     });
   });
 });

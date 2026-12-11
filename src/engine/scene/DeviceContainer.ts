@@ -138,8 +138,10 @@ export class DeviceContainer extends Container {
     this.setLOD(this.currentLOD ?? LODTier.STANDARD, true);
   }
 
-  public setLOD(tier: LODTier, force = false): void {
-    if (!force && this.currentLOD === tier) {
+  public setLOD(tier: LODTier, force = false, deferDetailedBuild = false): void {
+    const needsSyncDetailBuild =
+      tier === LODTier.DETAILED && !deferDetailedBuild && !this._detailedBuilt;
+    if (!force && !needsSyncDetailBuild && this.currentLOD === tier) {
       return;
     }
     this.currentLOD = tier;
@@ -155,7 +157,7 @@ export class DeviceContainer extends Container {
         this.detailedView.visible = false;
         break;
       case LODTier.DETAILED:
-        if (!this._detailedBuilt) {
+        if (!this._detailedBuilt && !deferDetailedBuild) {
           this.buildDetailed();
         }
         this.overviewView.visible = false;
@@ -163,6 +165,18 @@ export class DeviceContainer extends Container {
         this.detailedView.visible = true;
         break;
     }
+  }
+
+  /**
+   * Builds detailed port geometry if not already built and not destroyed.
+   * Returns true if a build was performed, false if already built or destroyed.
+   */
+  public ensureDetailedBuilt(): boolean {
+    if (this.destroyed || this._detailedBuilt) {
+      return false;
+    }
+    this.buildDetailed();
+    return true;
   }
 
   public setSelected(selected: boolean): void {

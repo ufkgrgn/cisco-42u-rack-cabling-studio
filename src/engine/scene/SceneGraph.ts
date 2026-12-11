@@ -15,6 +15,7 @@ export interface SceneViewportUpdateResult {
   culling: CullingStats;
   lodChanged: boolean;
   cables: CableBatchRenderStats;
+  pendingDetailBuilds: boolean;
 }
 
 export class SceneGraph {
@@ -109,22 +110,28 @@ export class SceneGraph {
     this.cableBatchRenderer.setHighlight(hoveredCableId, selectedCableId);
   }
 
+  public hasPendingDetailBuilds(): boolean {
+    return this.lodManager.hasPendingDetailBuilds();
+  }
+
   public updateViewport(
     screenWidth: number,
     screenHeight: number,
     cameraZoom: number,
-    screenToWorld: (sx: number, sy: number) => { x: number; y: number }
+    screenToWorld: (sx: number, sy: number) => { x: number; y: number },
+    detailBudgetMs = this.lodManager.detailBuildBudgetMs
   ): SceneViewportUpdateResult {
     // 1. Frustum Culling (Racks)
     const bounds = this.culler.computeViewportBounds(screenWidth, screenHeight, screenToWorld);
     const culling = this.culler.cullRacks(this.rackContainers, bounds);
 
-    // 2. 3-Tier LOD evaluation
+    // 2. 3-Tier LOD evaluation with time-sliced cold DETAILED port builds
     const { changed } = this.lodManager.evaluateScale(cameraZoom);
     if (changed) {
-      this.lodManager.applyLOD(this.rackContainers.values(), false);
+      this.lodManager.applyLOD(this.rackContainers.values(), false, true);
     }
-    this.lodManager.syncVisibleRacks(this.rackContainers.values());
+    this.lodManager.syncVisibleRacks(this.rackContainers.values(), true);
+    this.lodManager.processDetailQueue(detailBudgetMs);
 
     // 3. Batched Cable Frustum Culling & LOD Clarity
     this.cableBatchRenderer.updateViewport(
@@ -138,7 +145,12 @@ export class SceneGraph {
     );
     const cables = this.cableBatchRenderer.getStats();
 
-    return { culling, lodChanged: changed, cables };
+    return {
+      culling,
+      lodChanged: changed,
+      cables,
+      pendingDetailBuilds: this.lodManager.hasPendingDetailBuilds(),
+    };
   }
 
   public findRackAt(
@@ -160,6 +172,7 @@ export class SceneGraph {
   }
 
   public destroy(): void {
+    this.lodManager.clearDetailQueue();
     for (const container of this.rackContainers.values()) {
       if (container.parent) {
         container.parent.removeChild(container);

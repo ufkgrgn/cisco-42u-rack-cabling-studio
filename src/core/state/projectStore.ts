@@ -584,7 +584,12 @@ function createFreshDefaultProject(id = 'proj-default'): ProjectV3 {
 export const DEFAULT_INITIAL_PROJECT: ProjectV3 = createFreshDefaultProject('proj-default');
 
 function normalizeCustomItem(
-  device: Partial<DeviceCatalogItem> & { id: string; name: string; category: any; u: number }
+  device: Partial<DeviceCatalogItem> & {
+    id: string;
+    name: string;
+    category: DeviceCatalogItem['category'];
+    u: number;
+  }
 ): DeviceCatalogItem {
   return {
     ...device,

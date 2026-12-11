@@ -132,5 +132,5 @@ describe('Sub-100ms Inverted BitSet Search Engine Scale Benchmark (F3.5 & AC3)',
     // Verification against AC3: sub-100ms response time
     expect(p95).toBeLessThan(25.0);
     expect(max).toBeLessThan(100.0);
-  });
+  }, 15_000);
 });

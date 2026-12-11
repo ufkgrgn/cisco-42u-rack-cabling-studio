@@ -125,6 +125,7 @@ export class PixiCanvas {
   private _isDirty = true;
   private _rafResizeId: number | null = null;
   private _destroyed = false;
+  private _cableSyncEpoch = 0;
   private _lastFrameMs = 0;
   private _metrics: EnginePerformanceMetrics = {
     lastFrameMs: 0,
@@ -365,7 +366,8 @@ export class PixiCanvas {
           );
         }
         this.app?.render();
-        this._isDirty = false;
+        // Keep ticker active across frames while time-sliced DETAILED port builds remain queued
+        this._isDirty = this.sceneGraph?.hasPendingDetailBuilds() ?? false;
 
         const frameEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
         this._lastFrameMs = Math.max(0, frameEnd - frameStart);
@@ -537,6 +539,8 @@ export class PixiCanvas {
       return;
     }
 
+    const epoch = ++this._cableSyncEpoch;
+
     if (!cables || cables.length === 0) {
       this.sceneGraph.setCableGeometry(null);
       this.portInteraction.rebuildCableIndex(null);
@@ -558,7 +562,14 @@ export class PixiCanvas {
     void this.cableWorkerClient
       .route(input)
       .then((packed) => {
-        if (this._destroyed || !this.sceneGraph || !this.portInteraction) return;
+        if (
+          epoch !== this._cableSyncEpoch ||
+          this._destroyed ||
+          !this.sceneGraph ||
+          !this.portInteraction
+        ) {
+          return;
+        }
         this.sceneGraph.setCableGeometry(packed);
         this.portInteraction.rebuildCableIndex(packed);
         this.markDirty();
@@ -568,6 +579,9 @@ export class PixiCanvas {
           err instanceof CableRouteSupersededError ||
           err instanceof CableWorkerDisposedError
         ) {
+          return;
+        }
+        if (epoch !== this._cableSyncEpoch || this._destroyed) {
           return;
         }
         console.warn('[PixiCanvas] Cable routing error:', err);
@@ -609,6 +623,7 @@ export class PixiCanvas {
   public destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._cableSyncEpoch++;
     this.status = 'destroyed';
 
     // Cancel pending animation frames

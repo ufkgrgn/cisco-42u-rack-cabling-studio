@@ -18,7 +18,7 @@ export type WALActionType =
 
 export interface WALDelta {
   action: WALActionType;
-  delta: Record<string, any>;
+  delta: Record<string, unknown>;
 }
 
 export interface CommandDeltaEvent {
