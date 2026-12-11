@@ -1,0 +1,481 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Cpu, Route, Cable, Zap } from 'lucide-react';
+import { useProjectStore } from '../../core/state/projectStore';
+import { useSelectionStore } from '../../core/state/selectionStore';
+import { calculateRackPowerBudget } from '../../core/domain';
+import { getCatalogItem } from '../../core/catalog/catalogRegistry';
+import type { DeviceCatalogItem } from '../../core/types';
+import type {
+  CableRun,
+  DeviceInstance,
+  PortDefinition,
+  ProjectV3,
+  RackModel,
+} from '../../core/persistence/schemas';
+
+export interface MobileRackListProps {
+  onTracePort: (deviceInstanceId: string, portId: string) => void;
+  onPatchFromPort?: (
+    rackId: string,
+    deviceInstanceId: string,
+    portId: string,
+    face: 'front' | 'rear'
+  ) => void;
+  focusedDeviceId?: string | null;
+}
+
+export interface DevicePortEntry {
+  port: PortDefinition;
+  face: 'front' | 'rear';
+  cable: CableRun | undefined;
+}
+
+type PortFilter = 'all' | 'occupied' | 'free';
+
+export function resolveDeviceCatalogItem(
+  project: ProjectV3,
+  catalogId: string
+): DeviceCatalogItem | undefined {
+  return project.customCatalog?.[catalogId] ?? getCatalogItem(catalogId);
+}
+
+export function getDeviceDisplayName(
+  device: DeviceInstance,
+  catalogItem?: DeviceCatalogItem
+): string {
+  return (
+    device.customLabel ||
+    device.hostname ||
+    device.name ||
+    catalogItem?.name ||
+    device.catalogId
+  );
+}
+
+export function getDevicePortEntries(
+  device: DeviceInstance,
+  catalogItem: DeviceCatalogItem | undefined,
+  cables: readonly CableRun[]
+): DevicePortEntry[] {
+  const entries: DevicePortEntry[] = [];
+  const frontPorts = catalogItem?.ports ?? [];
+  const rearPorts = catalogItem?.rearPorts ?? [];
+
+  const findCable = (portId: string, face: 'front' | 'rear'): CableRun | undefined =>
+    cables.find(
+      (c) =>
+        (c.from.deviceInstanceId === device.instanceId &&
+          c.from.portId === portId &&
+          c.from.face === face) ||
+        (c.to.deviceInstanceId === device.instanceId &&
+          c.to.portId === portId &&
+          c.to.face === face)
+    );
+
+  for (const port of frontPorts) {
+    const face = port.facing ?? 'front';
+    entries.push({ port, face, cable: findCable(port.id, face) });
+  }
+  for (const port of rearPorts) {
+    const face = port.facing ?? 'rear';
+    entries.push({ port, face, cable: findCable(port.id, face) });
+  }
+
+  return entries;
+}
+
+function getPeerEndpointSummary(
+  project: ProjectV3,
+  cable: CableRun,
+  deviceInstanceId: string,
+  portId: string,
+  face: 'front' | 'rear'
+): string {
+  const isFrom =
+    cable.from.deviceInstanceId === deviceInstanceId &&
+    cable.from.portId === portId &&
+    cable.from.face === face;
+  const peer = isFrom ? cable.to : cable.from;
+  const peerRack = project.racks.find((r) => r.id === peer.rackId);
+  const peerDevice = peerRack?.devices.find((d) => d.instanceId === peer.deviceInstanceId);
+  const peerCatalog = peerDevice
+    ? resolveDeviceCatalogItem(project, peerDevice.catalogId)
+    : undefined;
+  const peerDevLabel = peerDevice
+    ? getDeviceDisplayName(peerDevice, peerCatalog)
+    : peer.deviceInstanceId;
+  const peerPort = [...(peerCatalog?.ports ?? []), ...(peerCatalog?.rearPorts ?? [])].find(
+    (p) => p.id === peer.portId
+  );
+  return `${peerDevLabel} · ${peerPort?.name ?? peer.portId}`;
+}
+
+function countUsedRackU(rack: RackModel): number {
+  const occupiedSlots = new Set<number>();
+  for (const dev of rack.devices) {
+    const topU = Math.min(rack.totalU, dev.startU + dev.uHeight - 1);
+    for (let u = Math.max(1, dev.startU); u <= topU; u++) {
+      occupiedSlots.add(u);
+    }
+  }
+  return occupiedSlots.size;
+}
+
+export const MobileRackList: React.FC<MobileRackListProps> = ({
+  onTracePort,
+  onPatchFromPort,
+  focusedDeviceId,
+}) => {
+  const project = useProjectStore((s) => s.project);
+  const setActiveRack = useProjectStore((s) => s.setActiveRack);
+  const selectEntity = useSelectionStore((s) => s.select);
+  const setSelectionRack = useSelectionStore((s) => s.setActiveRack);
+
+  const [expandedDeviceId, setExpandedDeviceId] = useState<string | null>(
+    focusedDeviceId ?? null
+  );
+  const [portFilter, setPortFilter] = useState<PortFilter>('all');
+
+  useEffect(() => {
+    if (focusedDeviceId) {
+      setExpandedDeviceId(focusedDeviceId);
+    }
+  }, [focusedDeviceId]);
+
+  const activeRack = useMemo<RackModel | undefined>(
+    () => project.racks.find((r) => r.id === project.activeRackId) ?? project.racks[0],
+    [project.racks, project.activeRackId]
+  );
+
+  const powerBudget = useMemo(() => {
+    if (!activeRack) return null;
+    return calculateRackPowerBudget(
+      activeRack,
+      (id) => resolveDeviceCatalogItem(project, id),
+      { cables: project.cables }
+    );
+  }, [activeRack, project]);
+
+  const sortedDevices = useMemo(() => {
+    if (!activeRack) return [];
+    return [...activeRack.devices].sort((a, b) => {
+      const aTop = a.startU + a.uHeight - 1;
+      const bTop = b.startU + b.uHeight - 1;
+      if (bTop !== aTop) return bTop - aTop;
+      if (a.face !== b.face) return a.face === 'front' ? -1 : 1;
+      return a.instanceId.localeCompare(b.instanceId);
+    });
+  }, [activeRack]);
+
+  if (!activeRack || !powerBudget) {
+    return (
+      <div className="rounded-xl border border-[#374151] bg-[#111827] p-4 text-sm text-gray-300">
+        Projede görüntülenecek kabin bulunamadı.
+      </div>
+    );
+  }
+
+  const usedU = countUsedRackU(activeRack);
+  const statusStyles: Record<'ok' | 'warn' | 'critical', string> = {
+    ok: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/70',
+    warn: 'bg-amber-950/80 text-amber-300 border-amber-700/70',
+    critical: 'bg-rose-950/80 text-rose-300 border-rose-700/70',
+  };
+
+  const handleRackChange = (nextRackId: string) => {
+    setActiveRack(nextRackId);
+    setSelectionRack(nextRackId);
+    setExpandedDeviceId(null);
+  };
+
+  const handleToggleDevice = (instanceId: string) => {
+    setExpandedDeviceId((prev) => {
+      const next = prev === instanceId ? null : instanceId;
+      if (next) {
+        selectEntity('device', next);
+      }
+      return next;
+    });
+    setPortFilter('all');
+  };
+
+  return (
+    <section aria-label="Kabin ve cihaz listesi" className="space-y-3">
+      {/* Rack Selector & Power / U Summary */}
+      <div className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-3">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="mobile-rack-select"
+            className="block text-xs font-semibold uppercase tracking-wider text-gray-400"
+          >
+            Aktif Kabin
+          </label>
+          <select
+            id="mobile-rack-select"
+            aria-label="Kabin seçimi"
+            value={activeRack.id}
+            onChange={(e) => handleRackChange(e.target.value)}
+            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] px-3 py-2 text-sm font-medium text-white focus:border-[#049fd9] focus:outline-none"
+          >
+            {project.racks.map((rack) => (
+              <option key={rack.id} value={rack.id}>
+                {rack.name} ({rack.totalU}U · {rack.devices.length} cihaz)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
+            <div className="text-[11px] text-gray-400">U Doluluk</div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-white">
+              {usedU} / {activeRack.totalU}U
+            </div>
+          </div>
+          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
+            <div className="flex items-center gap-1 text-[11px] text-gray-400">
+              <Zap className="h-3 w-3 text-amber-400" />
+              <span>Toplam Güç</span>
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-white">
+              {powerBudget.totalWatts} W
+            </div>
+          </div>
+          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
+            <div className="text-[11px] text-gray-400">Akım / Isı</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-sky-300">
+              {powerBudget.totalAmps}A · {Math.round(powerBudget.totalBtuPerHour)} BTU
+            </div>
+          </div>
+        </div>
+
+        {powerBudget.pduCount > 0 && (
+          <div
+            className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium ${statusStyles[powerBudget.status]}`}
+          >
+            <span>PDU Yükü ({powerBudget.pduCount} PDU)</span>
+            <span className="font-mono font-bold">
+              %{powerBudget.pduUtilizationPct ?? 0} ({powerBudget.pduCapacityWatts} W)
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Top-to-Bottom Device List */}
+      {sortedDevices.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#374151] bg-[#111827]/70 p-6 text-center text-sm text-gray-400">
+          Bu kabinde henüz cihaz bulunmuyor.
+        </div>
+      ) : (
+        <ul className="space-y-2.5" aria-label="Kabin cihazları">
+          {sortedDevices.map((device) => {
+            const catalogItem = resolveDeviceCatalogItem(project, device.catalogId);
+            const displayName = getDeviceDisplayName(device, catalogItem);
+            const topU = device.startU + device.uHeight - 1;
+            const uLabel =
+              device.uHeight > 1 ? `U${topU}–U${device.startU}` : `U${device.startU}`;
+            const portEntries = getDevicePortEntries(device, catalogItem, project.cables);
+            const occupiedPorts = portEntries.filter((entry) => entry.cable !== undefined).length;
+            const devicePower =
+              powerBudget.devices.find((d) => d.instanceId === device.instanceId)?.watts ??
+              device.powerWatts ??
+              catalogItem?.powerWatts ??
+              0;
+            const isExpanded = expandedDeviceId === device.instanceId;
+
+            const filteredPorts = portEntries.filter((entry) => {
+              if (portFilter === 'occupied') return entry.cable !== undefined;
+              if (portFilter === 'free') return entry.cable === undefined;
+              return true;
+            });
+
+            return (
+              <li
+                key={device.instanceId}
+                className={`rounded-xl border transition ${
+                  isExpanded
+                    ? 'border-[#049fd9] bg-[#111827]'
+                    : 'border-[#374151] bg-[#111827]'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => handleToggleDevice(device.instanceId)}
+                  className="flex w-full min-h-[56px] items-center justify-between gap-3 px-3 py-3 text-left focus:outline-none focus:ring-2 focus:ring-[#049fd9] rounded-xl"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="shrink-0 rounded-md border border-[#374151] bg-[#0b0f19] px-2 py-1 font-mono text-xs font-bold text-[#38bdf8]">
+                      {uLabel}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-white">
+                          {displayName}
+                        </span>
+                        {device.face === 'rear' && (
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                            Arka
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-400">
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <Cpu className="h-3 w-3 text-gray-500" />
+                          {occupiedPorts}/{portEntries.length} port
+                        </span>
+                        <span className="font-mono text-amber-300">{devicePower} W</span>
+                        {device.assetTag && (
+                          <span className="font-mono text-gray-400">#{device.assetTag}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-gray-400">
+                    {isExpanded ? (
+                      <ChevronUp className="h-5 w-5" />
+                    ) : (
+                      <ChevronDown className="h-5 w-5" />
+                    )}
+                  </span>
+                </button>
+
+                {isExpanded && (
+                  <div className="border-t border-[#374151] px-3 pb-3 pt-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-gray-400">
+                        Portlar ({filteredPorts.length}/{portEntries.length})
+                      </span>
+                      {portEntries.length > 0 && (
+                        <div className="flex items-center gap-1" role="group" aria-label="Port filtresi">
+                          {(['all', 'occupied', 'free'] as const).map((filterKey) => {
+                            const labelMap: Record<PortFilter, string> = {
+                              all: 'Tümü',
+                              occupied: 'Dolu',
+                              free: 'Boş',
+                            };
+                            const active = portFilter === filterKey;
+                            return (
+                              <button
+                                key={filterKey}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setPortFilter(filterKey)}
+                                className={`min-h-[44px] rounded-lg px-2.5 text-xs font-medium transition ${
+                                  active
+                                    ? 'bg-[#049fd9] text-white'
+                                    : 'bg-[#0b0f19] text-gray-300 border border-[#374151]'
+                                }`}
+                              >
+                                {labelMap[filterKey]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {filteredPorts.length === 0 ? (
+                      <div className="rounded-lg bg-[#0b0f19] p-3 text-xs text-gray-400">
+                        {portEntries.length === 0
+                          ? 'Bu cihazda tanımlı port bulunmuyor.'
+                          : 'Seçili filtreye uygun port yok.'}
+                      </div>
+                    ) : (
+                      <ul className="space-y-2" aria-label={`${displayName} portları`}>
+                        {filteredPorts.map(({ port, face, cable }) => {
+                          const isOccupied = cable !== undefined;
+                          const peerText = cable
+                            ? getPeerEndpointSummary(
+                                project,
+                                cable,
+                                device.instanceId,
+                                port.id,
+                                face
+                              )
+                            : null;
+
+                          return (
+                            <li
+                              key={`${face}-${port.id}`}
+                              className="flex flex-col gap-2 rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono text-xs font-bold text-white">
+                                    {port.name}
+                                  </span>
+                                  <span className="rounded bg-[#1f2937] px-1.5 py-0.5 font-mono text-[10px] text-gray-300">
+                                    {port.type.toUpperCase()}
+                                  </span>
+                                  {port.speed && (
+                                    <span className="font-mono text-[10px] text-sky-300">
+                                      {port.speed}
+                                    </span>
+                                  )}
+                                  {face === 'rear' && (
+                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                      Arka
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      isOccupied
+                                        ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60'
+                                        : 'bg-gray-800 text-gray-300 border border-gray-700'
+                                    }`}
+                                  >
+                                    {isOccupied ? 'Dolu' : 'Boş'}
+                                  </span>
+                                </div>
+                                {cable && peerText && (
+                                  <div className="flex items-center gap-1.5 text-xs text-gray-300">
+                                    <span
+                                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-white/30"
+                                      style={{ backgroundColor: cable.color }}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate">{peerText}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                  type="button"
+                                  aria-label={`Portu izle: ${displayName} ${port.name}`}
+                                  onClick={() => onTracePort(device.instanceId, port.id)}
+                                  className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#049fd9]/60 bg-[#049fd9]/15 px-3 text-xs font-semibold text-[#38bdf8] active:bg-[#049fd9]/30 sm:flex-initial"
+                                >
+                                  <Route className="h-4 w-4" />
+                                  <span>İzle</span>
+                                </button>
+                                {!isOccupied && onPatchFromPort && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Yama başlat: ${displayName} ${port.name}`}
+                                    onClick={() =>
+                                      onPatchFromPort(activeRack.id, device.instanceId, port.id, face)
+                                    }
+                                    className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/60 bg-emerald-950/60 px-3 text-xs font-semibold text-emerald-300 active:bg-emerald-900/60 sm:flex-initial"
+                                  >
+                                    <Cable className="h-4 w-4" />
+                                    <span>Yama</span>
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+};
