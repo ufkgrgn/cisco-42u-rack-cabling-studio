@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import { useHistoryStore, getCommandContext } from '../../src/core/state/historyStore';
+import { CommandManager } from '../../src/core/history/CommandManager';
 import { PlaceDeviceCommand } from '../../src/core/history/commands/PlaceDeviceCommand';
 import { MoveDeviceCommand } from '../../src/core/history/commands/MoveDeviceCommand';
 import { RemoveDeviceCommand } from '../../src/core/history/commands/RemoveDeviceCommand';
@@ -9,7 +10,86 @@ import { ResizeRackCommand } from '../../src/core/history/commands/ResizeRackCom
 import { AddCableCommand } from '../../src/core/history/commands/AddCableCommand';
 import { RemoveCableCommand } from '../../src/core/history/commands/RemoveCableCommand';
 import { MacroCommand } from '../../src/core/history/MacroCommand';
+import { CommandDeltaEvent } from '../../src/core/history/types';
 import { ProjectV3 } from '../../src/core/persistence/schemas';
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[idx]!;
+}
+
+function build100Rack5000CableProject(): ProjectV3 {
+  const now = '2026-01-01T00:00:00.000Z';
+  const racks: ProjectV3['racks'] = [];
+  const cables: ProjectV3['cables'] = [];
+
+  for (let r = 0; r < 100; r++) {
+    const rackId = `rack-${r + 1}`;
+    const devices: ProjectV3['racks'][number]['devices'] = [];
+    for (let d = 0; d < 10; d++) {
+      devices.push({
+        instanceId: `dev-r${r + 1}-d${d + 1}`,
+        catalogId: d % 2 === 0 ? 'cisco-catalyst-9300' : 'patch-panel-24',
+        rackId,
+        startU: d + 1, // U1..U10 occupied, U11..U42 free
+        uHeight: 1,
+        face: 'front'
+      });
+    }
+    racks.push({
+      id: rackId,
+      name: `Datacenter Rack ${r + 1}`,
+      totalU: 42,
+      widthMm: 600,
+      depthMm: 1000,
+      maxLoadKg: 1000,
+      positionX: r * 750,
+      devices
+    });
+
+    // 50 cables per rack => 5,000 cables total across 100 racks
+    for (let c = 0; c < 50; c++) {
+      const pair = c % 5; // 5 switch/patch pairs per rack
+      const portNum = Math.floor(c / 5) + 1; // 10 ports per pair
+      cables.push({
+        id: `cbl-r${r + 1}-${c + 1}`,
+        from: {
+          rackId,
+          deviceInstanceId: `dev-r${r + 1}-d${pair * 2 + 1}`,
+          portId: `port_${portNum}`,
+          face: 'front'
+        },
+        to: {
+          rackId,
+          deviceInstanceId: `dev-r${r + 1}-d${pair * 2 + 2}`,
+          portId: `pt_${portNum}`,
+          face: 'front'
+        },
+        color: '#2563eb',
+        category: 'copper',
+        routingStyle: 'structured',
+        lengthMeters: 1.5
+      });
+    }
+  }
+
+  return {
+    schemaVersion: 3,
+    id: 'proj-perf-100r-5000c',
+    name: '100-Rack 5,000-Cable Benchmark',
+    metadata: {
+      createdAt: now,
+      updatedAt: now,
+      author: 'Perf Harness',
+      generator: 'Test'
+    },
+    activeRackId: 'rack-1',
+    racks,
+    cables,
+    customCatalog: {}
+  };
+}
 
 describe('Milestone M1: Invertible Delta Command Suite', () => {
   const initialProject: ProjectV3 = {
@@ -354,6 +434,179 @@ describe('Milestone M1: Invertible Delta Command Suite', () => {
       // Verify that dev-ok was rolled back and is NOT in the rack
       const rack = useProjectStore.getState().project.racks[0]!;
       expect(rack.devices.some(d => d.instanceId === 'dev-ok')).toBe(false);
+    });
+  });
+
+  describe('Phase 1: Compact WAL Delta Emission & 100-Rack / 5,000-Cable Performance Benchmark', () => {
+    it('emits compact WAL deltas from both HistoryStore and CommandManager without full-state payloads', () => {
+      const historyEvents: CommandDeltaEvent[] = [];
+      const unsubHistory = useHistoryStore.getState().subscribeDeltas((ev) => historyEvents.push(ev));
+
+      const history = useHistoryStore.getState();
+      history.executeCommand(new PlaceDeviceCommand({
+        rackId: 'rack-1',
+        catalogId: 'cisco-catalyst-9300',
+        startU: 5,
+        instanceId: 'dev-delta-1'
+      }));
+      history.undo();
+      history.redo();
+
+      // Rolled-back transaction must NOT emit any WAL delta
+      history.beginTransaction('Rolled Back Tx');
+      history.executeCommand(new PlaceDeviceCommand({
+        rackId: 'rack-1',
+        catalogId: 'cisco-catalyst-9300',
+        startU: 8,
+        instanceId: 'dev-delta-rollback'
+      }));
+      history.rollbackTransaction();
+
+      unsubHistory();
+
+      expect(historyEvents.map((e) => `${e.phase}:${e.deltas[0]?.action}`)).toEqual([
+        'execute:DEVICE_MOUNT',
+        'undo:DEVICE_REMOVE',
+        'redo:DEVICE_MOUNT'
+      ]);
+
+      // Verify CommandManager emits deltas cleanly as well
+      const mgr = new CommandManager(50);
+      const mgrEvents: CommandDeltaEvent[] = [];
+      const unsubMgr = mgr.subscribeDeltas((ev) => mgrEvents.push(ev));
+      const ctx = getCommandContext();
+
+      mgr.execute(new ResizeRackCommand('rack-1', 48), ctx);
+      mgr.undo(ctx);
+      mgr.redo(ctx);
+      unsubMgr();
+
+      expect(mgrEvents.map((e) => `${e.phase}:${e.deltas[0]?.action}:${e.deltas[0]?.delta.newTotalU}`)).toEqual([
+        'execute:RACK_RESIZE:48',
+        'undo:RACK_RESIZE:42',
+        'redo:RACK_RESIZE:48'
+      ]);
+    });
+
+    it('preserves structural sharing across racks #2..#100 during commands and runs 100-rack / 5,000-cable mutations + undo/redo within median < 2ms & p95 < 5ms', () => {
+      const bigProject = build100Rack5000CableProject();
+      useProjectStore.getState().setProject(bigProject);
+      useHistoryStore.getState().clearHistory();
+
+      const history = useHistoryStore.getState();
+      const before = useProjectStore.getState().project;
+      expect(before.racks.length).toBe(100);
+      expect(before.cables.length).toBe(5000);
+
+      // 1. Structural sharing check on PlaceDeviceCommand in rack #1
+      const placeRes = history.executeCommand(new PlaceDeviceCommand({
+        rackId: 'rack-1',
+        catalogId: 'cisco-catalyst-9300',
+        startU: 40,
+        instanceId: 'dev-share-check'
+      }));
+      expect(placeRes.success).toBe(true);
+      const afterPlace = useProjectStore.getState().project;
+      expect(afterPlace.racks[0]).not.toBe(before.racks[0]);
+      for (let i = 1; i < 100; i++) {
+        expect(afterPlace.racks[i]).toBe(before.racks[i]);
+      }
+      expect(afterPlace.cables).toBe(before.cables);
+
+      // Undo must also preserve racks #2..#100 identity
+      history.undo();
+      const afterUndoPlace = useProjectStore.getState().project;
+      for (let i = 1; i < 100; i++) {
+        expect(afterUndoPlace.racks[i]).toBe(before.racks[i]);
+      }
+      expect(afterUndoPlace.cables).toBe(before.cables);
+
+      // 2. Warmup JIT + derived indexes
+      useHistoryStore.getState().clearHistory();
+      for (let w = 0; w < 5; w++) {
+        history.executeCommand(new PlaceDeviceCommand({
+          rackId: 'rack-1',
+          catalogId: 'cisco-catalyst-9300',
+          startU: 35 + w,
+          instanceId: `dev-warm-${w}`
+        }));
+        history.undo();
+      }
+      useHistoryStore.getState().clearHistory();
+
+      // 3. Timed 100-rack / 5,000-cable mixed workload:
+      //    20 PlaceDevice + 10 MoveDevice (cabled devices with 10 cables each) + 15 AddCable + 10 ResizeRack + 5 RemoveCable = 60 ops
+      const commands = [
+        ...Array.from({ length: 20 }, (_, i) => new PlaceDeviceCommand({
+          rackId: `rack-${(i % 10) + 1}`,
+          catalogId: 'cisco-catalyst-9300',
+          startU: 20 + Math.floor(i / 10),
+          instanceId: `dev-bench-${i + 1}`
+        })),
+        ...Array.from({ length: 10 }, (_, i) => new MoveDeviceCommand({
+          instanceId: `dev-r${i + 1}-d1`, // Each has 10 attached cables!
+          targetRackId: `rack-${i + 1}`,
+          targetStartU: 30
+        })),
+        ...Array.from({ length: 15 }, (_, i) => new AddCableCommand({
+          id: `cbl-bench-${i + 1}`,
+          from: { rackId: `rack-${i + 1}`, deviceInstanceId: `dev-r${i + 1}-d1`, portId: `port_bench_${i}`, face: 'front' },
+          to: { rackId: `rack-${i + 1}`, deviceInstanceId: `dev-r${i + 1}-d2`, portId: `pt_bench_${i}`, face: 'front' },
+          color: '#10b981',
+          category: 'copper',
+          routingStyle: 'structured'
+        })),
+        ...Array.from({ length: 10 }, (_, i) => new ResizeRackCommand(`rack-${i + 1}`, 48)),
+        ...Array.from({ length: 5 }, (_, i) => new RemoveCableCommand(`cbl-r${i + 50}-1`))
+      ];
+
+      const execTimes: number[] = [];
+      for (const cmd of commands) {
+        const t0 = performance.now();
+        const res = history.executeCommand(cmd);
+        execTimes.push(performance.now() - t0);
+        expect(res.success).toBe(true);
+      }
+
+      const undoTimes: number[] = [];
+      for (let i = 0; i < commands.length; i++) {
+        const t0 = performance.now();
+        const res = history.undo();
+        undoTimes.push(performance.now() - t0);
+        expect(res.success).toBe(true);
+      }
+
+      const redoTimes: number[] = [];
+      for (let i = 0; i < commands.length; i++) {
+        const t0 = performance.now();
+        const res = history.redo();
+        redoTimes.push(performance.now() - t0);
+        expect(res.success).toBe(true);
+      }
+
+      const sortedExec = [...execTimes].sort((a, b) => a - b);
+      const sortedUndo = [...undoTimes].sort((a, b) => a - b);
+      const sortedRedo = [...redoTimes].sort((a, b) => a - b);
+
+      const execP50 = percentile(sortedExec, 50);
+      const execP95 = percentile(sortedExec, 95);
+      const undoP50 = percentile(sortedUndo, 50);
+      const undoP95 = percentile(sortedUndo, 95);
+      const redoP50 = percentile(sortedRedo, 50);
+      const redoP95 = percentile(sortedRedo, 95);
+
+      console.info(
+        `[100-rack/5000-cable perf] execute p50=${execP50.toFixed(3)}ms p95=${execP95.toFixed(3)}ms | ` +
+        `undo p50=${undoP50.toFixed(3)}ms p95=${undoP95.toFixed(3)}ms | ` +
+        `redo p50=${redoP50.toFixed(3)}ms p95=${redoP95.toFixed(3)}ms`
+      );
+
+      expect(execP50).toBeLessThan(2);
+      expect(execP95).toBeLessThan(5);
+      expect(undoP50).toBeLessThan(2);
+      expect(undoP95).toBeLessThan(5);
+      expect(redoP50).toBeLessThan(2);
+      expect(redoP95).toBeLessThan(5);
     });
   });
 });

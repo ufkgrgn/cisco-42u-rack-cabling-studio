@@ -1,4 +1,10 @@
-import { ICommand, CommandContext, CommandExecutionResult } from './types';
+import {
+  ICommand,
+  CommandContext,
+  CommandExecutionResult,
+  CommandDeltaListener,
+  CommandDeltaEvent
+} from './types';
 
 export type HistoryListener = (canUndo: boolean, canRedo: boolean, lastAction?: string) => void;
 
@@ -7,6 +13,7 @@ export class CommandManager {
   private redoStack: ICommand[] = [];
   private maxDepth: number;
   private listeners: Set<HistoryListener> = new Set();
+  private deltaListeners: Set<CommandDeltaListener> = new Set();
 
   constructor(maxDepth = 100) {
     this.maxDepth = maxDepth;
@@ -28,6 +35,16 @@ export class CommandManager {
     }
     this.redoStack = [];
     this.notify();
+
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      this.emitDeltas({
+        phase: 'execute',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
+
     return res;
   }
 
@@ -43,6 +60,16 @@ export class CommandManager {
     }
     this.redoStack.push(command);
     this.notify();
+
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      this.emitDeltas({
+        phase: 'undo',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
+
     return res;
   }
 
@@ -58,6 +85,16 @@ export class CommandManager {
     }
     this.undoStack.push(command);
     this.notify();
+
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      this.emitDeltas({
+        phase: 'redo',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
+
     return res;
   }
 
@@ -79,6 +116,17 @@ export class CommandManager {
     this.listeners.add(listener);
     listener(this.canUndo(), this.canRedo());
     return () => this.listeners.delete(listener);
+  }
+
+  public subscribeDeltas(listener: CommandDeltaListener): () => void {
+    this.deltaListeners.add(listener);
+    return () => this.deltaListeners.delete(listener);
+  }
+
+  private emitDeltas(event: CommandDeltaEvent): void {
+    for (const listener of this.deltaListeners) {
+      listener(event);
+    }
   }
 
   private notify(): void {

@@ -1,4 +1,4 @@
-import { ICommand, CommandContext, CommandExecutionResult } from '../types';
+import { ICommand, CommandContext, CommandExecutionResult, WALDelta } from '../types';
 import { DeviceInstance, RackModel } from '../../types';
 import { validatePlacement } from '../../placement';
 
@@ -44,7 +44,12 @@ export class PlaceDeviceCommand implements ICommand {
 
   execute(context: CommandContext): CommandExecutionResult {
     const project = context.projectStore.getState();
-    const rack = project.racks.find((r: RackModel) => r.id === this._rackId);
+    const indexes = context.projectStore.getIndexes?.();
+
+    const rackIndex = indexes
+      ? (indexes.rackIndexById.get(this._rackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._rackId);
+    const rack: RackModel | undefined = rackIndex !== -1 ? project.racks[rackIndex] : undefined;
     if (!rack) return { success: false, error: `Rack '${this._rackId}' not found.` };
 
     const catItem = context.catalogRegistry.get(this._device.catalogId) || project.customCatalog?.[this._device.catalogId];
@@ -61,11 +66,13 @@ export class PlaceDeviceCommand implements ICommand {
       };
     }
 
-    // Forward Delta: Append device
+    const deviceToInsert: DeviceInstance = { ...this._device };
+
+    // Forward Delta: Append device directly at O(1) rackIndex (structural sharing preserves all other racks)
     context.projectStore.setState((state: any) => {
-      const targetRack = state.racks.find((r: RackModel) => r.id === this._rackId);
-      if (targetRack) {
-        targetRack.devices.push({ ...this._device });
+      const targetRack = state.racks[rackIndex];
+      if (targetRack && targetRack.id === this._rackId) {
+        targetRack.devices.push(deviceToInsert);
       }
     });
 
@@ -79,23 +86,45 @@ export class PlaceDeviceCommand implements ICommand {
     }
 
     this._executed = true;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'DEVICE_MOUNT',
+        delta: {
+          rackId: this._rackId,
+          device: { ...deviceToInsert }
+        }
+      }
+    ];
     return {
       success: true,
       affectedRackIds: [this._rackId],
-      affectedDeviceIds: [this._device.instanceId]
+      affectedDeviceIds: [this._device.instanceId],
+      walDeltas
     };
   }
 
   undo(context: CommandContext): CommandExecutionResult {
     if (!this._executed) return { success: false, error: 'Command not executed.' };
 
-    // Invert Delta: Remove device
-    context.projectStore.setState((state: any) => {
-      const targetRack = state.racks.find((r: RackModel) => r.id === this._rackId);
-      if (targetRack) {
-        targetRack.devices = targetRack.devices.filter((d: DeviceInstance) => d.instanceId !== this._device.instanceId);
-      }
-    });
+    const project = context.projectStore.getState();
+    const indexes = context.projectStore.getIndexes?.();
+    const rackIndex = indexes
+      ? (indexes.rackIndexById.get(this._rackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._rackId);
+    const origRack: RackModel | undefined = rackIndex !== -1 ? project.racks[rackIndex] : undefined;
+    const devIdx = origRack
+      ? origRack.devices.findIndex((d: DeviceInstance) => d.instanceId === this._device.instanceId)
+      : -1;
+
+    // Invert Delta: Remove device at O(1) rackIndex without touching any other rack or cable
+    if (rackIndex !== -1 && devIdx !== -1) {
+      context.projectStore.setState((state: any) => {
+        const targetRack = state.racks[rackIndex];
+        if (targetRack && targetRack.id === this._rackId) {
+          targetRack.devices.splice(devIdx, 1);
+        }
+      });
+    }
 
     // Deselect if deleted device was selected
     if (context.selectionStore?.setState) {
@@ -108,10 +137,20 @@ export class PlaceDeviceCommand implements ICommand {
     }
 
     this._executed = false;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'DEVICE_REMOVE',
+        delta: {
+          rackId: this._rackId,
+          instanceId: this._device.instanceId
+        }
+      }
+    ];
     return {
       success: true,
       affectedRackIds: [this._rackId],
-      affectedDeviceIds: [this._device.instanceId]
+      affectedDeviceIds: [this._device.instanceId],
+      walDeltas
     };
   }
 

@@ -34,18 +34,64 @@ export const useSelectionStore = create<SelectionState>()(
     hoveredPort: null,
     pendingConnection: null,
 
-    select: (type, id) => set({ selectedType: type, selectedId: id }),
-    clearSelection: () => set({ selectedType: null, selectedId: null }),
-    setActiveRack: (rackId) => set({ activeRackId: rackId }),
-    setHoveredPort: (endpoint) => set({ hoveredPort: endpoint }),
+    select: (type, id) =>
+      set((state) => {
+        if (state.selectedType === type && state.selectedId === id) return state;
+        return { selectedType: type, selectedId: id };
+      }),
+
+    clearSelection: () =>
+      set((state) => {
+        if (state.selectedType === null && state.selectedId === null) return state;
+        return { selectedType: null, selectedId: null };
+      }),
+
+    setActiveRack: (rackId) =>
+      set((state) => {
+        if (state.activeRackId === rackId) return state;
+        return { activeRackId: rackId };
+      }),
+
+    setHoveredPort: (endpoint) =>
+      set((state) => {
+        if (state.hoveredPort === endpoint) return state;
+        return { hoveredPort: endpoint };
+      }),
+
     startConnection: (from, color = '#2563eb') =>
-      set({ pendingConnection: { fromEndpoint: from, tempCableColor: color } }),
-    cancelConnection: () => set({ pendingConnection: null }),
+      set({ pendingConnection: { fromEndpoint: { ...from }, tempCableColor: color } }),
+
+    cancelConnection: () =>
+      set((state) => {
+        if (state.pendingConnection === null) return state;
+        return { pendingConnection: null };
+      }),
+
     mutate: (updater) =>
       set((state) => {
-        const copy = { ...state };
-        updater(copy);
-        return copy;
+        const draft = {
+          selectedType: state.selectedType,
+          selectedId: state.selectedId,
+          activeRackId: state.activeRackId,
+          hoveredPort: state.hoveredPort ? { ...state.hoveredPort } : null,
+          pendingConnection: state.pendingConnection
+            ? {
+                fromEndpoint: { ...state.pendingConnection.fromEndpoint },
+                tempCableColor: state.pendingConnection.tempCableColor
+              }
+            : null
+        };
+        updater(draft as unknown as SelectionState);
+        if (
+          draft.selectedType === state.selectedType &&
+          draft.selectedId === state.selectedId &&
+          draft.activeRackId === state.activeRackId &&
+          draft.hoveredPort === state.hoveredPort &&
+          draft.pendingConnection === state.pendingConnection
+        ) {
+          return state;
+        }
+        return draft;
       })
   }))
 );

@@ -1,4 +1,4 @@
-import { ICommand, CommandContext, CommandExecutionResult } from '../types';
+import { ICommand, CommandContext, CommandExecutionResult, WALDelta } from '../types';
 import { RackModel } from '../../types';
 import { canResizeRack } from '../../placement';
 
@@ -23,7 +23,12 @@ export class ResizeRackCommand implements ICommand {
 
   execute(context: CommandContext): CommandExecutionResult {
     const project = context.projectStore.getState();
-    const rack = project.racks.find((r: RackModel) => r.id === this._rackId);
+    const indexes = context.projectStore.getIndexes?.();
+
+    const rackIndex = indexes
+      ? (indexes.rackIndexById.get(this._rackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._rackId);
+    const rack: RackModel | undefined = rackIndex !== -1 ? project.racks[rackIndex] : undefined;
     if (!rack) return { success: false, error: `Rack '${this._rackId}' not found.` };
 
     // Delegate validation to centralized placement domain
@@ -37,36 +42,64 @@ export class ResizeRackCommand implements ICommand {
 
     this._oldTotalU = rack.totalU;
 
-    // Forward Delta: Update totalU
+    // Forward Delta: Update totalU directly at O(1) rackIndex (structural sharing preserves all other racks)
     context.projectStore.setState((state: any) => {
-      const targetRack = state.racks.find((r: RackModel) => r.id === this._rackId);
-      if (targetRack) {
+      const targetRack = state.racks[rackIndex];
+      if (targetRack && targetRack.id === this._rackId) {
         targetRack.totalU = this._newTotalU;
       }
     });
 
     this._executed = true;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'RACK_RESIZE',
+        delta: {
+          rackId: this._rackId,
+          newTotalU: this._newTotalU
+        }
+      }
+    ];
     return {
       success: true,
-      affectedRackIds: [this._rackId]
+      affectedRackIds: [this._rackId],
+      walDeltas
     };
   }
 
   undo(context: CommandContext): CommandExecutionResult {
     if (!this._executed) return { success: false, error: 'Command not executed.' };
 
-    // Invert Delta: Restore old totalU
-    context.projectStore.setState((state: any) => {
-      const targetRack = state.racks.find((r: RackModel) => r.id === this._rackId);
-      if (targetRack) {
-        targetRack.totalU = this._oldTotalU;
-      }
-    });
+    const project = context.projectStore.getState();
+    const indexes = context.projectStore.getIndexes?.();
+    const rackIndex = indexes
+      ? (indexes.rackIndexById.get(this._rackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._rackId);
+
+    // Invert Delta: Restore old totalU at O(1) rackIndex
+    if (rackIndex !== -1) {
+      context.projectStore.setState((state: any) => {
+        const targetRack = state.racks[rackIndex];
+        if (targetRack && targetRack.id === this._rackId) {
+          targetRack.totalU = this._oldTotalU;
+        }
+      });
+    }
 
     this._executed = false;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'RACK_RESIZE',
+        delta: {
+          rackId: this._rackId,
+          newTotalU: this._oldTotalU
+        }
+      }
+    ];
     return {
       success: true,
-      affectedRackIds: [this._rackId]
+      affectedRackIds: [this._rackId],
+      walDeltas
     };
   }
 

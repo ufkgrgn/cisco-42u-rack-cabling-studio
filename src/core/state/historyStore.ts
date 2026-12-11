@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { ICommand, CommandContext, CommandExecutionResult } from '../history/types';
+import {
+  ICommand,
+  CommandContext,
+  CommandExecutionResult,
+  CommandDeltaListener,
+  CommandDeltaEvent,
+  WALDelta
+} from '../history/types';
 import { MacroCommand } from '../history/MacroCommand';
 import { useProjectStore } from './projectStore';
 import { useSelectionStore } from './selectionStore';
@@ -22,13 +29,30 @@ export interface HistoryState {
   commitTransaction: () => CommandExecutionResult;
   rollbackTransaction: () => void;
   clearHistory: () => void;
+  subscribeDeltas: (listener: CommandDeltaListener) => () => void;
+}
+
+const deltaListeners = new Set<CommandDeltaListener>();
+let pendingTransactionDeltas: WALDelta[] = [];
+
+function emitCommandDeltas(event: CommandDeltaEvent): void {
+  if (deltaListeners.size === 0 || event.deltas.length === 0) return;
+  for (const listener of deltaListeners) {
+    listener(event);
+  }
+}
+
+export function subscribeHistoryDeltas(listener: CommandDeltaListener): () => void {
+  deltaListeners.add(listener);
+  return () => deltaListeners.delete(listener);
 }
 
 export function getCommandContext(): CommandContext {
   return {
     projectStore: {
       getState: () => useProjectStore.getState().project,
-      setState: (fn) => useProjectStore.getState().mutate(fn)
+      setState: (fn) => useProjectStore.getState().mutate(fn),
+      getIndexes: () => useProjectStore.getState().getIndexes()
     },
     selectionStore: {
       getState: () => useSelectionStore.getState(),
@@ -51,11 +75,16 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     const { activeTransaction, undoStack, maxHistorySize } = get();
     const context = getCommandContext();
 
-    // If an active transaction exists, buffer the command into the transaction
+    // If an active transaction exists, buffer the command and its compact WAL deltas
     if (activeTransaction) {
       const res = command.execute(context);
       if (res.success) {
         activeTransaction.add(command);
+        if (res.walDeltas && res.walDeltas.length > 0) {
+          for (let i = 0; i < res.walDeltas.length; i++) {
+            pendingTransactionDeltas.push(res.walDeltas[i]!);
+          }
+        }
       }
       return res;
     }
@@ -86,6 +115,15 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       lastAction
     });
 
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      emitCommandDeltas({
+        phase: 'execute',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
+
     return res;
   },
 
@@ -112,6 +150,15 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       canRedo: true,
       lastAction
     });
+
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      emitCommandDeltas({
+        phase: 'undo',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
 
     return res;
   },
@@ -140,6 +187,15 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       lastAction
     });
 
+    if (res.walDeltas && res.walDeltas.length > 0) {
+      emitCommandDeltas({
+        phase: 'redo',
+        commandId: command.id,
+        commandName: command.name,
+        deltas: res.walDeltas
+      });
+    }
+
     return res;
   },
 
@@ -149,6 +205,7 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       console.warn(`Nested transactions not supported. Committing active transaction '${activeTransaction.name}' first.`);
       get().commitTransaction();
     }
+    pendingTransactionDeltas = [];
     set({ activeTransaction: new MacroCommand(name, description) });
   },
 
@@ -158,10 +215,12 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       return { success: false, error: 'No active transaction to commit.' };
     }
 
+    const committedDeltas = pendingTransactionDeltas;
+    pendingTransactionDeltas = [];
     set({ activeTransaction: null });
 
     if (activeTransaction.length === 0) {
-      return { success: true }; // No operations performed
+      return { success: true, walDeltas: [] }; // No operations performed
     }
 
     const newUndo = [...undoStack, activeTransaction];
@@ -175,7 +234,16 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       lastAction: activeTransaction.description || activeTransaction.name
     });
 
-    return { success: true };
+    if (committedDeltas.length > 0) {
+      emitCommandDeltas({
+        phase: 'commit',
+        commandId: activeTransaction.id,
+        commandName: activeTransaction.name,
+        deltas: committedDeltas
+      });
+    }
+
+    return { success: true, walDeltas: committedDeltas };
   },
 
   rollbackTransaction: () => {
@@ -183,11 +251,13 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     if (!activeTransaction) return;
 
     const context = getCommandContext();
+    pendingTransactionDeltas = [];
     activeTransaction.undo(context);
     set({ activeTransaction: null });
   },
 
   clearHistory: () => {
+    pendingTransactionDeltas = [];
     set({
       undoStack: [],
       redoStack: [],
@@ -196,7 +266,9 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       canRedo: false,
       lastAction: undefined
     });
-  }
+  },
+
+  subscribeDeltas: subscribeHistoryDeltas
 }));
 
 /**

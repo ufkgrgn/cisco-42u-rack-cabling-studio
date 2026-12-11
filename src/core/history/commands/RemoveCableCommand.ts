@@ -1,4 +1,4 @@
-import { ICommand, CommandContext, CommandExecutionResult } from '../types';
+import { ICommand, CommandContext, CommandExecutionResult, WALDelta } from '../types';
 import { CableRun } from '../../types';
 
 export class RemoveCableCommand implements ICommand {
@@ -20,17 +20,34 @@ export class RemoveCableCommand implements ICommand {
 
   execute(context: CommandContext): CommandExecutionResult {
     const project = context.projectStore.getState();
-    const cable = (project.cables || []).find((c: CableRun) => c.id === this._cableId);
+    const indexes = context.projectStore.getIndexes?.();
+    const origCables: readonly CableRun[] = project.cables || [];
+
+    const cable = indexes
+      ? indexes.cableById.get(this._cableId)
+      : origCables.find((c: CableRun) => c.id === this._cableId);
     if (!cable) return { success: false, error: `Cable '${this._cableId}' not found.` };
 
-    this._removedCable = { ...cable };
+    this._removedCable = {
+      ...cable,
+      from: { ...cable.from },
+      to: { ...cable.to }
+    };
 
-    // Forward Delta: Filter out cable
-    context.projectStore.setState((state: any) => {
-      if (state.cables) {
-        state.cables = state.cables.filter((c: CableRun) => c.id !== this._cableId);
-      }
-    });
+    const cableIdx = origCables.indexOf(cable);
+
+    // Forward Delta: Remove cable without allocating Immer proxies for untouched cables
+    if (cableIdx === origCables.length - 1) {
+      context.projectStore.setState((state: any) => {
+        state.cables.pop();
+      });
+    } else if (cableIdx !== -1) {
+      const nextCables = origCables.slice();
+      nextCables.splice(cableIdx, 1);
+      context.projectStore.setState((state: any) => {
+        state.cables = nextCables;
+      });
+    }
 
     if (context.selectionStore?.setState) {
       context.selectionStore.setState((s: any) => {
@@ -42,20 +59,35 @@ export class RemoveCableCommand implements ICommand {
     }
 
     this._executed = true;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'CABLE_REMOVE',
+        delta: {
+          cableId: this._cableId
+        }
+      }
+    ];
     return {
       success: true,
       affectedRackIds: [this._removedCable.from.rackId, this._removedCable.to.rackId],
-      affectedCableIds: [this._cableId]
+      affectedCableIds: [this._cableId],
+      walDeltas
     };
   }
 
   undo(context: CommandContext): CommandExecutionResult {
     if (!this._executed) return { success: false, error: 'Command not executed.' };
 
+    const cableCopy: CableRun = {
+      ...this._removedCable,
+      from: { ...this._removedCable.from },
+      to: { ...this._removedCable.to }
+    };
+
     // Invert Delta: Re-insert cable
     context.projectStore.setState((state: any) => {
       if (!state.cables) state.cables = [];
-      state.cables.push({ ...this._removedCable });
+      state.cables.push(cableCopy);
     });
 
     if (context.selectionStore?.setState) {
@@ -66,10 +98,19 @@ export class RemoveCableCommand implements ICommand {
     }
 
     this._executed = false;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'CABLE_ADD',
+        delta: {
+          cable: { ...cableCopy, from: { ...cableCopy.from }, to: { ...cableCopy.to } }
+        }
+      }
+    ];
     return {
       success: true,
       affectedRackIds: [this._removedCable.from.rackId, this._removedCable.to.rackId],
-      affectedCableIds: [this._cableId]
+      affectedCableIds: [this._cableId],
+      walDeltas
     };
   }
 

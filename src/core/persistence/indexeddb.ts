@@ -1,5 +1,7 @@
+import { produce } from 'immer';
 import { ProjectV3, ProjectSchemaV3 } from './schemas';
 import { calculateChecksum } from './export-import';
+import type { WALDelta } from '../history/types';
 
 export interface WALEntry {
   seq?: number;
@@ -27,17 +29,72 @@ export interface RecoveryResult {
   project: ProjectV3;
 }
 
+export interface IndexedDBStorageOptions {
+  /** Number of WAL delta operations before triggering an automatic full checkpoint & WAL compaction. Default: 50. */
+  checkpointIntervalOps?: number;
+  /** Idle debounce delay (ms) before background checkpointing. Set to 0 to disable idle timer. Default: 1500. */
+  checkpointDebounceMs?: number;
+  /** Optional override for database name (useful for isolated tests). */
+  dbName?: string;
+}
+
+export interface StorageEngineStats {
+  currentRevision: number;
+  uncommittedWALCount: number;
+  lastSeq: number;
+  checkpointCount: number;
+  checkpointIntervalOps: number;
+}
+
+export type ProjectSnapshotSource = ProjectV3 | (() => ProjectV3);
+
+function resolveSnapshotSource(source?: ProjectSnapshotSource): ProjectV3 | undefined {
+  if (!source) return undefined;
+  return typeof source === 'function' ? source() : source;
+}
+
 export class IndexedDBStorageEngine {
-  private static DB_NAME = 'cisco-rack-studio-v3';
+  private static DEFAULT_DB_NAME = 'cisco-rack-studio-v3';
   private static DB_VERSION = 1;
+  private static DEFAULT_CHECKPOINT_INTERVAL_OPS = 50;
+  private static DEFAULT_CHECKPOINT_DEBOUNCE_MS = 1500;
+
+  private readonly dbName: string;
+  private readonly checkpointIntervalOps: number;
+  private readonly checkpointDebounceMs: number;
 
   private dbPromise: Promise<IDBDatabase> | null = null;
-  private writeQueue: Promise<any> = Promise.resolve();
-  private checkpointTimer: any = null;
+  private writeQueue: Promise<unknown> = Promise.resolve();
+  private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private currentRevision = 0;
   private uncommittedWALCount = 0;
+  private lastSeq = 0;
+  private checkpointCount = 0;
 
-  constructor(private activeProjectId: string = 'current') {}
+  constructor(
+    private activeProjectId: string = 'current',
+    options: IndexedDBStorageOptions = {}
+  ) {
+    this.dbName = options.dbName ?? IndexedDBStorageEngine.DEFAULT_DB_NAME;
+    this.checkpointIntervalOps = Math.max(
+      1,
+      options.checkpointIntervalOps ?? IndexedDBStorageEngine.DEFAULT_CHECKPOINT_INTERVAL_OPS
+    );
+    this.checkpointDebounceMs = Math.max(
+      0,
+      options.checkpointDebounceMs ?? IndexedDBStorageEngine.DEFAULT_CHECKPOINT_DEBOUNCE_MS
+    );
+  }
+
+  public getStats(): StorageEngineStats {
+    return {
+      currentRevision: this.currentRevision,
+      uncommittedWALCount: this.uncommittedWALCount,
+      lastSeq: this.lastSeq,
+      checkpointCount: this.checkpointCount,
+      checkpointIntervalOps: this.checkpointIntervalOps
+    };
+  }
 
   /**
    * Initializes or returns the open IndexedDB instance.
@@ -50,7 +107,7 @@ export class IndexedDBStorageEngine {
     }
 
     this.dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(IndexedDBStorageEngine.DB_NAME, IndexedDBStorageEngine.DB_VERSION);
+      const req = indexedDB.open(this.dbName, IndexedDBStorageEngine.DB_VERSION);
 
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -85,62 +142,182 @@ export class IndexedDBStorageEngine {
     return nextInQueue;
   }
 
+  private cancelPendingTimer(): void {
+    if (this.checkpointTimer) {
+      clearTimeout(this.checkpointTimer);
+      this.checkpointTimer = null;
+    }
+  }
+
   /**
-   * Writes a WAL entry immediately with high throughput.
+   * Appends a single compact WAL delta entry without serializing the full project document.
+   * Automatically checkpoints and compacts the WAL once every `checkpointIntervalOps` (default 50).
    */
-  public async logAction(action: string, delta: any, projectSnapshot: ProjectV3): Promise<number> {
+  public async logAction(
+    action: string,
+    delta: any,
+    projectSnapshot?: ProjectSnapshotSource
+  ): Promise<number> {
     this.currentRevision++;
     this.uncommittedWALCount++;
 
+    const revision = this.currentRevision;
     const timestamp = Date.now();
-    const payloadStr = JSON.stringify({ action, delta, rev: this.currentRevision, timestamp });
+    const payloadStr = JSON.stringify({ action, delta, rev: revision, timestamp });
     const checksum = await calculateChecksum(payloadStr);
 
     const entry: WALEntry = {
       projectId: this.activeProjectId,
-      revision: this.currentRevision,
+      revision,
       action,
       delta,
       checksum,
       timestamp
     };
 
-    const seq = await this.runExclusive(db => new Promise<number>((resolve, reject) => {
-      const tx = db.transaction(['wal'], 'readwrite');
-      const store = tx.objectStore('wal');
-      const req = store.add(entry);
+    const seq = await this.runExclusive(
+      (db) =>
+        new Promise<number>((resolve, reject) => {
+          const tx = db.transaction(['wal'], 'readwrite');
+          const store = tx.objectStore('wal');
+          const req = store.add(entry);
 
-      tx.oncomplete = () => resolve(req.result as number);
-      tx.onerror = () => reject(tx.error);
-    }));
+          tx.oncomplete = () => resolve(req.result as number);
+          tx.onerror = () => reject(tx.error);
+        })
+    );
 
-    // Trigger debounced checkpoint
-    this.scheduleCheckpoint(projectSnapshot);
+    if (seq > this.lastSeq) {
+      this.lastSeq = seq;
+    }
 
-    // If WAL grows beyond 10 items without idle time, force immediate checkpoint
-    if (this.uncommittedWALCount >= 10) {
-      this.forceCheckpoint(projectSnapshot);
+    if (projectSnapshot) {
+      if (this.uncommittedWALCount >= this.checkpointIntervalOps) {
+        const snapshot = resolveSnapshotSource(projectSnapshot);
+        if (snapshot) {
+          await this.forceCheckpoint(snapshot);
+        }
+      } else if (this.checkpointDebounceMs > 0) {
+        this.scheduleCheckpoint(projectSnapshot);
+      }
     }
 
     return seq;
   }
 
   /**
-   * Schedules a debounced full snapshot checkpoint (1500ms inactivity).
+   * Appends a batch of compact WAL deltas in a single IndexedDB transaction.
+   * Triggers periodic checkpointing only when `uncommittedWALCount >= checkpointIntervalOps`.
    */
-  private scheduleCheckpoint(project: ProjectV3): void {
-    if (this.checkpointTimer) clearTimeout(this.checkpointTimer);
+  public async logDeltas(
+    deltas: readonly WALDelta[],
+    projectSnapshot?: ProjectSnapshotSource
+  ): Promise<number[]> {
+    if (deltas.length === 0) return [];
+
+    const timestamp = Date.now();
+    const entries: WALEntry[] = [];
+
+    for (let i = 0; i < deltas.length; i++) {
+      const item = deltas[i]!;
+      this.currentRevision++;
+      this.uncommittedWALCount++;
+      const revision = this.currentRevision;
+      const payloadStr = JSON.stringify({
+        action: item.action,
+        delta: item.delta,
+        rev: revision,
+        timestamp
+      });
+      const checksum = await calculateChecksum(payloadStr);
+      entries.push({
+        projectId: this.activeProjectId,
+        revision,
+        action: item.action,
+        delta: item.delta,
+        checksum,
+        timestamp
+      });
+    }
+
+    const seqs = await this.runExclusive(
+      (db) =>
+        new Promise<number[]>((resolve, reject) => {
+          const tx = db.transaction(['wal'], 'readwrite');
+          const store = tx.objectStore('wal');
+          const resultSeqs: number[] = new Array(entries.length);
+
+          for (let i = 0; i < entries.length; i++) {
+            const idx = i;
+            const req = store.add(entries[idx]!);
+            req.onsuccess = () => {
+              resultSeqs[idx] = req.result as number;
+            };
+          }
+
+          tx.oncomplete = () => resolve(resultSeqs);
+          tx.onerror = () => reject(tx.error);
+        })
+    );
+
+    const maxSeq = seqs[seqs.length - 1] ?? 0;
+    if (maxSeq > this.lastSeq) {
+      this.lastSeq = maxSeq;
+    }
+
+    if (projectSnapshot) {
+      if (this.uncommittedWALCount >= this.checkpointIntervalOps) {
+        const snapshot = resolveSnapshotSource(projectSnapshot);
+        if (snapshot) {
+          await this.forceCheckpoint(snapshot);
+        }
+      } else if (this.checkpointDebounceMs > 0) {
+        this.scheduleCheckpoint(projectSnapshot);
+      }
+    }
+
+    return seqs;
+  }
+
+  /**
+   * Returns the number of currently uncompacted WAL entries persisted for this project.
+   */
+  public async getPendingWALCount(): Promise<number> {
+    return this.runExclusive(
+      (db) =>
+        new Promise<number>((resolve, reject) => {
+          const tx = db.transaction(['wal'], 'readonly');
+          const index = tx.objectStore('wal').index('by_project_seq');
+          const range = IDBKeyRange.bound([this.activeProjectId, 0], [this.activeProjectId, Number.MAX_SAFE_INTEGER]);
+          const req = index.count(range);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        })
+    );
+  }
+
+  /**
+   * Schedules a debounced full snapshot checkpoint after inactivity.
+   */
+  private scheduleCheckpoint(projectSource: ProjectSnapshotSource): void {
+    this.cancelPendingTimer();
     this.checkpointTimer = setTimeout(() => {
-      this.forceCheckpoint(project).catch(console.error);
-    }, 1500);
+      this.checkpointTimer = null;
+      const snapshot = resolveSnapshotSource(projectSource);
+      if (snapshot) {
+        this.forceCheckpoint(snapshot).catch(console.error);
+      }
+    }, this.checkpointDebounceMs);
   }
 
   /**
    * Internal checkpoint implementation executed within an active runExclusive transaction.
    */
-  private async _doCheckpoint(db: IDBDatabase, project: ProjectV3): Promise<void> {
+  private async _doCheckpoint(db: IDBDatabase, project: ProjectV3, upToSeq?: number): Promise<void> {
     const projectJson = JSON.stringify(project);
     const checksum = await calculateChecksum(projectJson);
+    const pruneBound = upToSeq !== undefined ? upToSeq : (this.lastSeq > 0 ? this.lastSeq : Number.MAX_SAFE_INTEGER);
+    const committedSeq = upToSeq !== undefined ? upToSeq : this.lastSeq;
 
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['snapshots', 'wal', 'meta'], 'readwrite');
@@ -151,22 +328,27 @@ export class IndexedDBStorageEngine {
       const record: ProjectSnapshotRecord = {
         projectId: this.activeProjectId,
         revision: this.currentRevision,
-        lastSeq: 0,
+        lastSeq: committedSeq,
         data: project,
         checksum,
         timestamp: Date.now()
       };
 
       snapStore.put(record);
-      metaStore.put({ key: 'last_checkpoint', revision: this.currentRevision, timestamp: Date.now() });
+      metaStore.put({
+        key: `last_checkpoint:${this.activeProjectId}`,
+        revision: this.currentRevision,
+        lastSeq: committedSeq,
+        timestamp: Date.now()
+      });
 
-      // Compaction: Clear committed WAL entries for this project
+      // Compaction: Delete committed WAL entries for this project up to committedSeq
       const index = walStore.index('by_project_seq');
-      const range = IDBKeyRange.bound([this.activeProjectId, 0], [this.activeProjectId, Number.MAX_SAFE_INTEGER]);
+      const range = IDBKeyRange.bound([this.activeProjectId, 0], [this.activeProjectId, pruneBound]);
       const cursorReq = index.openCursor(range);
 
-      cursorReq.onsuccess = (e: any) => {
-        const cursor = e.target.result;
+      cursorReq.onsuccess = (e: Event) => {
+        const cursor = (e.target as IDBRequest<IDBCursorWithValue | null>).result;
         if (cursor) {
           cursor.delete();
           cursor.continue();
@@ -175,6 +357,7 @@ export class IndexedDBStorageEngine {
 
       tx.oncomplete = () => {
         this.uncommittedWALCount = 0;
+        this.checkpointCount++;
         resolve();
       };
       tx.onerror = () => reject(tx.error);
@@ -182,40 +365,48 @@ export class IndexedDBStorageEngine {
   }
 
   /**
-   * Commits a full ProjectSchemaV3 snapshot and compacts (prunes) replayed WAL entries.
+   * Commits a full ProjectSchemaV3 snapshot and compacts (prunes) committed WAL entries.
    */
   public forceCheckpoint(project: ProjectV3): Promise<void> {
-    if (this.checkpointTimer) {
-      clearTimeout(this.checkpointTimer);
-      this.checkpointTimer = null;
-    }
-
-    return this.runExclusive(db => this._doCheckpoint(db, project));
+    this.cancelPendingTimer();
+    return this.runExclusive((db) => this._doCheckpoint(db, project));
   }
 
   /**
-   * Crash Recovery: Replays outstanding WAL entries on top of the last snapshot.
+   * Crash Recovery: Loads the latest valid snapshot and deterministically replays any
+   * outstanding WAL delta entries using structural sharing, validating once at the boundary.
    */
   public async recoverOnStartup(fallbackDefaultProject: ProjectV3): Promise<RecoveryResult> {
-    return this.runExclusive(async db => {
+    this.cancelPendingTimer();
+
+    return this.runExclusive(async (db) => {
       // 1. Fetch latest snapshot
-      const snapshot: ProjectSnapshotRecord | null = await new Promise(res => {
+      const snapshot: ProjectSnapshotRecord | null = await new Promise((res) => {
         const tx = db.transaction(['snapshots'], 'readonly');
         const req = tx.objectStore('snapshots').get(this.activeProjectId);
         req.onsuccess = () => res(req.result || null);
         req.onerror = () => res(null);
       });
 
-      let currentProject = snapshot ? snapshot.data : fallbackDefaultProject;
-      if (snapshot) {
+      let currentProject: ProjectV3 = fallbackDefaultProject;
+      let snapshotLastSeq = 0;
+
+      if (snapshot && snapshot.data) {
+        currentProject = snapshot.data;
         this.currentRevision = snapshot.revision;
+        snapshotLastSeq = snapshot.lastSeq || 0;
+        this.lastSeq = snapshotLastSeq;
       }
 
-      // 2. Fetch pending WAL entries
-      const pendingWAL: WALEntry[] = await new Promise(res => {
+      // 2. Fetch pending WAL entries newer than the snapshot's committed lastSeq
+      const pendingWAL: WALEntry[] = await new Promise((res) => {
         const tx = db.transaction(['wal'], 'readonly');
         const index = tx.objectStore('wal').index('by_project_seq');
-        const range = IDBKeyRange.bound([this.activeProjectId, 0], [this.activeProjectId, Number.MAX_SAFE_INTEGER]);
+        const lowerBound = snapshotLastSeq > 0 ? snapshotLastSeq + 1 : 0;
+        const range = IDBKeyRange.bound(
+          [this.activeProjectId, lowerBound],
+          [this.activeProjectId, Number.MAX_SAFE_INTEGER]
+        );
         const req = index.getAll(range);
         req.onsuccess = () => res(req.result || []);
         req.onerror = () => res([]);
@@ -229,108 +420,271 @@ export class IndexedDBStorageEngine {
         };
       }
 
-      // 3. Replay WAL entries sequentially
+      // 3. Verify checksums & replay WAL entries sequentially via Immer structural sharing
       let replayedCount = 0;
       let lastAction = '';
+      let lastReplayedSeq = snapshotLastSeq;
+      const verifiedEntries: WALEntry[] = [];
 
-      for (const entry of pendingWAL) {
-        // Integrity check
-        const payloadStr = JSON.stringify({ action: entry.action, delta: entry.delta, rev: entry.revision, timestamp: entry.timestamp });
+      for (let i = 0; i < pendingWAL.length; i++) {
+        const entry = pendingWAL[i]!;
+        const payloadStr = JSON.stringify({
+          action: entry.action,
+          delta: entry.delta,
+          rev: entry.revision,
+          timestamp: entry.timestamp
+        });
         const calcCheck = await calculateChecksum(payloadStr);
         if (calcCheck !== entry.checksum) {
           console.warn(`WAL integrity violation detected (Seq: ${entry.seq}). Aborting replay.`);
           break;
         }
+        verifiedEntries.push(entry);
+      }
 
-        // Apply mutation
-        currentProject = this.applyDelta(currentProject, entry.action, entry.delta);
+      if (verifiedEntries.length === 0) {
+        return {
+          recovered: false,
+          replayedCount: 0,
+          project: currentProject
+        };
+      }
+
+      let candidateProject = currentProject;
+      for (let i = 0; i < verifiedEntries.length; i++) {
+        const entry = verifiedEntries[i]!;
+        candidateProject = this.applyDelta(candidateProject, entry.action, entry.delta);
         replayedCount++;
         lastAction = entry.action;
         this.currentRevision = entry.revision;
+        if (typeof entry.seq === 'number' && entry.seq > lastReplayedSeq) {
+          lastReplayedSeq = entry.seq;
+        }
       }
 
-      // 4. Checkpoint the recovered state and truncate WAL without re-entrant deadlock
-      await this._doCheckpoint(db, currentProject);
+      // 4. Validate once at the trust boundary; fall back to step-by-step prefix validation if needed
+      const parsed = ProjectSchemaV3.safeParse(candidateProject);
+      if (parsed.success) {
+        currentProject = parsed.data;
+      } else {
+        // Isolate exact valid prefix deterministically
+        let safeProject = currentProject;
+        replayedCount = 0;
+        lastAction = '';
+        lastReplayedSeq = snapshotLastSeq;
+        for (let i = 0; i < verifiedEntries.length; i++) {
+          const entry = verifiedEntries[i]!;
+          const nextStep = this.applyDelta(safeProject, entry.action, entry.delta);
+          const stepParsed = ProjectSchemaV3.safeParse(nextStep);
+          if (!stepParsed.success) {
+            console.warn(`WAL schema invariant violation at Seq: ${entry.seq}. Stopping replay at last valid state.`);
+            break;
+          }
+          safeProject = stepParsed.data;
+          replayedCount++;
+          lastAction = entry.action;
+          this.currentRevision = entry.revision;
+          if (typeof entry.seq === 'number' && entry.seq > lastReplayedSeq) {
+            lastReplayedSeq = entry.seq;
+          }
+        }
+        currentProject = safeProject;
+      }
+
+      this.lastSeq = lastReplayedSeq;
+
+      // 5. Checkpoint the recovered state and truncate replayed WAL without re-entrant deadlock
+      await this._doCheckpoint(db, currentProject, lastReplayedSeq);
 
       return {
-        recovered: true,
+        recovered: replayedCount > 0,
         replayedCount,
-        lastAction,
+        lastAction: replayedCount > 0 ? lastAction : undefined,
         project: currentProject
       };
     });
   }
 
   /**
-   * Deterministic reducer to apply replayed WAL actions to the project.
+   * Deterministic structural-sharing reducer to apply replayed WAL actions to the project.
+   * Uses Immer `produce` (zero full-project deep clones).
    */
   private applyDelta(state: ProjectV3, action: string, delta: any): ProjectV3 {
-    const copy: ProjectV3 = JSON.parse(JSON.stringify(state));
-    switch (action) {
-      case 'DEVICE_MOUNT': {
-        const rack = copy.racks.find(r => r.id === delta.rackId);
-        if (rack) {
-          rack.devices.push(delta.device);
-        }
-        break;
-      }
-      case 'DEVICE_REMOVE': {
-        for (const r of copy.racks) {
-          r.devices = r.devices.filter(d => d.instanceId !== delta.instanceId);
-        }
-        copy.cables = copy.cables.filter(
-          c => c.from.deviceInstanceId !== delta.instanceId && c.to.deviceInstanceId !== delta.instanceId
-        );
-        break;
-      }
-      case 'DEVICE_MOVE': {
-        const targetRack = copy.racks.find(r => r.id === delta.targetRackId);
-        for (const r of copy.racks) {
-          const idx = r.devices.findIndex(d => d.instanceId === delta.instanceId);
-          if (idx !== -1) {
-            const [dev] = r.devices.splice(idx, 1);
-            if (dev && targetRack) {
-              dev.rackId = delta.targetRackId;
-              dev.startU = delta.newStartU;
-              if (delta.face) dev.face = delta.face;
-              targetRack.devices.push(dev);
-            }
-            break;
-          }
-        }
-        break;
-      }
-      case 'CABLE_ADD': {
-        copy.cables.push(delta.cable);
-        break;
-      }
-      case 'CABLE_REMOVE': {
-        copy.cables = copy.cables.filter(c => c.id !== delta.cableId);
-        break;
-      }
-      case 'RACK_RESIZE': {
-        const rack = copy.racks.find(r => r.id === delta.rackId);
-        if (rack) {
-          rack.totalU = delta.newTotalU;
-        }
-        break;
-      }
-      case 'SNAPSHOT_SYNC': {
-        return ProjectSchemaV3.parse(delta.project);
-      }
-      default:
-        console.warn(`Unknown WAL action skipped: ${action}`);
+    if (action === 'SNAPSHOT_SYNC') {
+      return ProjectSchemaV3.parse(delta.project);
     }
-    return ProjectSchemaV3.parse(copy);
+
+    if (action === 'BATCH' && Array.isArray(delta?.deltas)) {
+      let acc = state;
+      for (let i = 0; i < delta.deltas.length; i++) {
+        const sub = delta.deltas[i]!;
+        acc = this.applyDelta(acc, sub.action, sub.delta);
+      }
+      return acc;
+    }
+
+    return produce(state, (draft) => {
+      switch (action) {
+        case 'DEVICE_MOUNT': {
+          const rackIdx = state.racks.findIndex((r) => r.id === delta.rackId);
+          if (rackIdx !== -1 && delta.device) {
+            const exists = state.racks[rackIdx]!.devices.some((d) => d.instanceId === delta.device.instanceId);
+            if (!exists) {
+              draft.racks[rackIdx]!.devices.push({ ...delta.device });
+            }
+          }
+          break;
+        }
+        case 'DEVICE_REMOVE': {
+          const rackIdx = delta.rackId
+            ? state.racks.findIndex((r) => r.id === delta.rackId)
+            : state.racks.findIndex((r) => r.devices.some((d) => d.instanceId === delta.instanceId));
+          if (rackIdx !== -1) {
+            const idx = state.racks[rackIdx]!.devices.findIndex((d) => d.instanceId === delta.instanceId);
+            if (idx !== -1) {
+              draft.racks[rackIdx]!.devices.splice(idx, 1);
+            }
+          }
+          const origCables = state.cables || [];
+          let hasAttached = false;
+          for (let i = 0; i < origCables.length; i++) {
+            const c = origCables[i]!;
+            if (c.from.deviceInstanceId === delta.instanceId || c.to.deviceInstanceId === delta.instanceId) {
+              hasAttached = true;
+              break;
+            }
+          }
+          if (hasAttached) {
+            draft.cables = origCables.filter(
+              (c) => c.from.deviceInstanceId !== delta.instanceId && c.to.deviceInstanceId !== delta.instanceId
+            );
+          }
+          break;
+        }
+        case 'DEVICE_MOVE': {
+          const targetRackIdx = state.racks.findIndex((r) => r.id === delta.targetRackId);
+          if (targetRackIdx === -1) break;
+
+          let sourceRackIdx = -1;
+          let devIdx = -1;
+          for (let rIdx = 0; rIdx < state.racks.length; rIdx++) {
+            const idx = state.racks[rIdx]!.devices.findIndex((d) => d.instanceId === delta.instanceId);
+            if (idx !== -1) {
+              sourceRackIdx = rIdx;
+              devIdx = idx;
+              break;
+            }
+          }
+
+          if (sourceRackIdx !== -1 && devIdx !== -1) {
+            const origDev = state.racks[sourceRackIdx]!.devices[devIdx]!;
+            const nextFace = delta.face ?? origDev.face;
+            const movedDev = {
+              ...origDev,
+              rackId: delta.targetRackId,
+              startU: delta.newStartU,
+              face: nextFace
+            };
+
+            if (sourceRackIdx === targetRackIdx) {
+              draft.racks[sourceRackIdx]!.devices[devIdx] = movedDev;
+            } else {
+              draft.racks[sourceRackIdx]!.devices.splice(devIdx, 1);
+              draft.racks[targetRackIdx]!.devices.push(movedDev);
+            }
+
+            // Keep attached cable endpoints synchronized with moved device's rackId & face
+            const origCables = state.cables || [];
+            for (let i = 0; i < origCables.length; i++) {
+              const c = origCables[i]!;
+              const matchFrom = c.from.deviceInstanceId === delta.instanceId;
+              const matchTo = c.to.deviceInstanceId === delta.instanceId;
+              if (matchFrom || matchTo) {
+                draft.cables[i] = {
+                  ...c,
+                  from: matchFrom ? { ...c.from, rackId: delta.targetRackId, face: nextFace } : c.from,
+                  to: matchTo ? { ...c.to, rackId: delta.targetRackId, face: nextFace } : c.to
+                };
+              }
+            }
+          }
+          break;
+        }
+        case 'CABLE_ADD': {
+          if (delta.cable) {
+            const exists = state.cables.some((c) => c.id === delta.cable.id);
+            if (!exists) {
+              draft.cables.push({
+                ...delta.cable,
+                from: { ...delta.cable.from },
+                to: { ...delta.cable.to }
+              });
+            }
+          }
+          break;
+        }
+        case 'CABLE_REMOVE': {
+          const idx = state.cables.findIndex((c) => c.id === delta.cableId);
+          if (idx !== -1) {
+            draft.cables.splice(idx, 1);
+          }
+          break;
+        }
+        case 'RACK_RESIZE': {
+          const rackIdx = state.racks.findIndex((r) => r.id === delta.rackId);
+          if (rackIdx !== -1) {
+            draft.racks[rackIdx]!.totalU = delta.newTotalU;
+          }
+          break;
+        }
+        case 'RACK_ADD': {
+          if (delta.rack && !state.racks.some((r) => r.id === delta.rack.id)) {
+            draft.racks.push({
+              ...delta.rack,
+              devices: Array.isArray(delta.rack.devices) ? [...delta.rack.devices] : []
+            });
+          }
+          break;
+        }
+        case 'RACK_REMOVE': {
+          const idx = state.racks.findIndex((r) => r.id === delta.rackId);
+          if (idx !== -1 && state.racks.length > 1) {
+            draft.racks.splice(idx, 1);
+            if (draft.activeRackId === delta.rackId) {
+              draft.activeRackId = draft.racks[0]!.id;
+            }
+          }
+          break;
+        }
+        case 'RACK_UPDATE': {
+          const rackIdx = state.racks.findIndex((r) => r.id === delta.rackId);
+          if (rackIdx !== -1 && delta.patch) {
+            Object.assign(draft.racks[rackIdx]!, delta.patch);
+          }
+          break;
+        }
+        case 'METADATA_UPDATE': {
+          if (delta.updates) {
+            Object.assign(draft.metadata, delta.updates);
+          }
+          break;
+        }
+        case 'ACTIVE_RACK_SET': {
+          if (delta.rackId && state.racks.some((r) => r.id === delta.rackId)) {
+            draft.activeRackId = delta.rackId;
+          }
+          break;
+        }
+        default:
+          console.warn(`Unknown WAL action skipped: ${action}`);
+      }
+    });
   }
 
   public close(): void {
-    if (this.checkpointTimer) {
-      clearTimeout(this.checkpointTimer);
-      this.checkpointTimer = null;
-    }
+    this.cancelPendingTimer();
     if (this.dbPromise) {
-      this.dbPromise.then(db => db.close()).catch(() => {});
+      this.dbPromise.then((db) => db.close()).catch(() => {});
       this.dbPromise = null;
     }
   }

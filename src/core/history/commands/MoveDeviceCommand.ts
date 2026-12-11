@@ -1,4 +1,4 @@
-import { ICommand, CommandContext, CommandExecutionResult } from '../types';
+import { ICommand, CommandContext, CommandExecutionResult, WALDelta } from '../types';
 import { DeviceInstance, RackModel, CableRun } from '../../types';
 import { validatePlacement } from '../../placement';
 
@@ -38,13 +38,73 @@ export class MoveDeviceCommand implements ICommand {
     this.description = `Move device ${payload.instanceId} to rack ${payload.targetRackId} U${payload.targetStartU}`;
   }
 
+  private _buildCablePatches(
+    origCables: readonly CableRun[],
+    attachedCables: readonly CableRun[],
+    nextRackId: string,
+    nextFace: 'front' | 'rear'
+  ): { patches: Array<[number, CableRun]>; ids: string[] } {
+    const patches: Array<[number, CableRun]> = [];
+    const ids: string[] = [];
+    if (attachedCables.length === 0 || origCables.length === 0) {
+      return { patches, ids };
+    }
+
+    for (let i = 0; i < attachedCables.length; i++) {
+      const cable = attachedCables[i]!;
+      const matchFrom = cable.from.deviceInstanceId === this._instanceId;
+      const matchTo = cable.to.deviceInstanceId === this._instanceId;
+      if (!matchFrom && !matchTo) continue;
+
+      ids.push(cable.id);
+
+      const fromNeedsUpdate = matchFrom && (cable.from.rackId !== nextRackId || cable.from.face !== nextFace);
+      const toNeedsUpdate = matchTo && (cable.to.rackId !== nextRackId || cable.to.face !== nextFace);
+      if (!fromNeedsUpdate && !toNeedsUpdate) continue;
+
+      const idx = origCables.indexOf(cable);
+      if (idx === -1) continue;
+
+      const nextFrom = fromNeedsUpdate
+        ? { ...cable.from, rackId: nextRackId, face: nextFace }
+        : cable.from;
+      const nextTo = toNeedsUpdate
+        ? { ...cable.to, rackId: nextRackId, face: nextFace }
+        : cable.to;
+
+      patches.push([idx, { ...cable, from: nextFrom, to: nextTo }]);
+    }
+
+    return { patches, ids };
+  }
+
   execute(context: CommandContext): CommandExecutionResult {
     const project = context.projectStore.getState();
+    const indexes = context.projectStore.getIndexes?.();
 
-    // 1. Locate source device
-    const sourceRack = project.racks.find((r: RackModel) => r.devices.some((d: DeviceInstance) => d.instanceId === this._instanceId));
-    if (!sourceRack) return { success: false, error: `Device '${this._instanceId}' not found in any rack.` };
-    const device = sourceRack.devices.find((d: DeviceInstance) => d.instanceId === this._instanceId)!;
+    // 1. Locate source rack and device in O(1) via derived index (fallback to scan)
+    let sourceRackIndex = -1;
+    let sourceRack: RackModel | undefined;
+    let device: DeviceInstance | undefined;
+
+    if (indexes) {
+      const srcId = indexes.deviceRackIdById.get(this._instanceId);
+      if (srcId !== undefined) {
+        sourceRackIndex = indexes.rackIndexById.get(srcId) ?? -1;
+        sourceRack = sourceRackIndex !== -1 ? project.racks[sourceRackIndex] : undefined;
+        device = indexes.deviceById.get(this._instanceId);
+      }
+    } else {
+      sourceRackIndex = project.racks.findIndex((r: RackModel) =>
+        r.devices.some((d: DeviceInstance) => d.instanceId === this._instanceId)
+      );
+      sourceRack = sourceRackIndex !== -1 ? project.racks[sourceRackIndex] : undefined;
+      device = sourceRack?.devices.find((d: DeviceInstance) => d.instanceId === this._instanceId);
+    }
+
+    if (!sourceRack || !device || sourceRackIndex === -1) {
+      return { success: false, error: `Device '${this._instanceId}' not found in any rack.` };
+    }
 
     // Cache source state for inversion
     this._sourceRackId = sourceRack.id;
@@ -53,8 +113,11 @@ export class MoveDeviceCommand implements ICommand {
     this._uHeight = device.uHeight;
     const finalFace = this._targetFace || device.face;
 
-    // 2. Validate target rack
-    const targetRack = project.racks.find((r: RackModel) => r.id === this._targetRackId);
+    // 2. Validate target rack in O(1)
+    const targetRackIndex = indexes
+      ? (indexes.rackIndexById.get(this._targetRackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._targetRackId);
+    const targetRack: RackModel | undefined = targetRackIndex !== -1 ? project.racks[targetRackIndex] : undefined;
     if (!targetRack) return { success: false, error: `Target rack '${this._targetRackId}' not found.` };
 
     // 3. Centralized placement validation (bounds, collision with self-exemption and face isolation)
@@ -79,38 +142,48 @@ export class MoveDeviceCommand implements ICommand {
       return { success: false, error: `Target position U${this._targetStartU}-U${endU} out of bounds for rack ${targetRack.id} (total U: ${targetRack.totalU}).` };
     }
 
-    // 4. Forward Delta: Update device and attached cable endpoints (both intra-rack and inter-rack)
-    this._affectedCableIds = [];
+    // 4. Precompute exact indices & updated plain objects outside Immer produce (zero unnecessary proxies)
+    const devIdx = sourceRack.devices.indexOf(device);
+    const updatedDevice: DeviceInstance = {
+      ...device,
+      rackId: this._targetRackId,
+      startU: this._targetStartU,
+      face: finalFace
+    };
+
+    const origCables: readonly CableRun[] = project.cables || [];
+    const attachedCables: readonly CableRun[] = indexes
+      ? (indexes.cablesByDeviceId.get(this._instanceId) ?? [])
+      : origCables.filter(
+          (c: CableRun) => c.from.deviceInstanceId === this._instanceId || c.to.deviceInstanceId === this._instanceId
+        );
+
+    const { patches: cablePatches, ids: affectedCableIds } = this._buildCablePatches(
+      origCables,
+      attachedCables,
+      this._targetRackId,
+      finalFace
+    );
+    this._affectedCableIds = affectedCableIds;
 
     context.projectStore.setState((state: any) => {
-      const srcR = state.racks.find((r: RackModel) => r.id === this._sourceRackId)!;
-      const tgtR = state.racks.find((r: RackModel) => r.id === this._targetRackId)!;
+      if (sourceRackIndex === targetRackIndex) {
+        if (devIdx !== -1) {
+          state.racks[sourceRackIndex].devices[devIdx] = updatedDevice;
+        }
+      } else {
+        if (devIdx !== -1) {
+          state.racks[sourceRackIndex].devices.splice(devIdx, 1);
+        }
+        state.racks[targetRackIndex].devices.push(updatedDevice);
+      }
 
-      const devIdx = srcR.devices.findIndex((d: DeviceInstance) => d.instanceId === this._instanceId);
-      const [devObj] = srcR.devices.splice(devIdx, 1);
-
-      devObj.rackId = this._targetRackId;
-      devObj.startU = this._targetStartU;
-      devObj.face = finalFace;
-      tgtR.devices.push(devObj);
-
-      // Preserve cabling topology across racks and slot moves
-      if (state.cables) {
-        state.cables.forEach((c: CableRun) => {
-          let touched = false;
-          if (c.from.deviceInstanceId === this._instanceId) {
-            c.from.rackId = this._targetRackId;
-            c.from.face = finalFace;
-            touched = true;
-          }
-          if (c.to.deviceInstanceId === this._instanceId) {
-            c.to.rackId = this._targetRackId;
-            c.to.face = finalFace;
-            touched = true;
-          }
-          if (touched) this._affectedCableIds.push(c.id);
-        });
-        this._affectedCableIds = Array.from(new Set(this._affectedCableIds));
+      // Only touch the exact K attached cable slots; untouched cables keep === identity
+      if (cablePatches.length > 0 && state.cables) {
+        for (let i = 0; i < cablePatches.length; i++) {
+          const [idx, patchedCable] = cablePatches[i]!;
+          state.cables[idx] = patchedCable;
+        }
       }
     });
 
@@ -123,41 +196,89 @@ export class MoveDeviceCommand implements ICommand {
     }
 
     this._executed = true;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'DEVICE_MOVE',
+        delta: {
+          instanceId: this._instanceId,
+          targetRackId: this._targetRackId,
+          newStartU: this._targetStartU,
+          face: finalFace
+        }
+      }
+    ];
     return {
       success: true,
-      affectedRackIds: Array.from(new Set([this._sourceRackId, this._targetRackId])),
+      affectedRackIds: this._sourceRackId === this._targetRackId
+        ? [this._sourceRackId]
+        : [this._sourceRackId, this._targetRackId],
       affectedDeviceIds: [this._instanceId],
-      affectedCableIds: this._affectedCableIds
+      affectedCableIds: this._affectedCableIds,
+      walDeltas
     };
   }
 
   undo(context: CommandContext): CommandExecutionResult {
     if (!this._executed) return { success: false, error: 'Command not executed.' };
 
+    const project = context.projectStore.getState();
+    const indexes = context.projectStore.getIndexes?.();
+
+    const targetRackIndex = indexes
+      ? (indexes.rackIndexById.get(this._targetRackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._targetRackId);
+    const sourceRackIndex = indexes
+      ? (indexes.rackIndexById.get(this._sourceRackId) ?? -1)
+      : project.racks.findIndex((r: RackModel) => r.id === this._sourceRackId);
+
+    const targetRack: RackModel | undefined = targetRackIndex !== -1 ? project.racks[targetRackIndex] : undefined;
+    const device = indexes
+      ? indexes.deviceById.get(this._instanceId)
+      : targetRack?.devices.find((d: DeviceInstance) => d.instanceId === this._instanceId);
+
+    if (!targetRack || sourceRackIndex === -1 || !device) {
+      return { success: false, error: `Cannot undo move for device '${this._instanceId}'.` };
+    }
+
+    const devIdx = targetRack.devices.indexOf(device);
+    const restoredDevice: DeviceInstance = {
+      ...device,
+      rackId: this._sourceRackId,
+      startU: this._sourceStartU,
+      face: this._sourceFace
+    };
+
+    const origCables: readonly CableRun[] = project.cables || [];
+    const attachedCables: readonly CableRun[] = indexes
+      ? (indexes.cablesByDeviceId.get(this._instanceId) ?? [])
+      : origCables.filter(
+          (c: CableRun) => c.from.deviceInstanceId === this._instanceId || c.to.deviceInstanceId === this._instanceId
+        );
+
+    const { patches: cablePatches } = this._buildCablePatches(
+      origCables,
+      attachedCables,
+      this._sourceRackId,
+      this._sourceFace
+    );
+
     context.projectStore.setState((state: any) => {
-      const tgtR = state.racks.find((r: RackModel) => r.id === this._targetRackId)!;
-      const srcR = state.racks.find((r: RackModel) => r.id === this._sourceRackId)!;
+      if (targetRackIndex === sourceRackIndex) {
+        if (devIdx !== -1) {
+          state.racks[targetRackIndex].devices[devIdx] = restoredDevice;
+        }
+      } else {
+        if (devIdx !== -1) {
+          state.racks[targetRackIndex].devices.splice(devIdx, 1);
+        }
+        state.racks[sourceRackIndex].devices.push(restoredDevice);
+      }
 
-      const devIdx = tgtR.devices.findIndex((d: DeviceInstance) => d.instanceId === this._instanceId);
-      const [devObj] = tgtR.devices.splice(devIdx, 1);
-
-      devObj.rackId = this._sourceRackId;
-      devObj.startU = this._sourceStartU;
-      devObj.face = this._sourceFace;
-      srcR.devices.push(devObj);
-
-      // Invert cable endpoints cleanly for all attached cables
-      if (state.cables) {
-        state.cables.forEach((c: CableRun) => {
-          if (c.from.deviceInstanceId === this._instanceId) {
-            c.from.rackId = this._sourceRackId;
-            c.from.face = this._sourceFace;
-          }
-          if (c.to.deviceInstanceId === this._instanceId) {
-            c.to.rackId = this._sourceRackId;
-            c.to.face = this._sourceFace;
-          }
-        });
+      if (cablePatches.length > 0 && state.cables) {
+        for (let i = 0; i < cablePatches.length; i++) {
+          const [idx, patchedCable] = cablePatches[i]!;
+          state.cables[idx] = patchedCable;
+        }
       }
     });
 
@@ -170,11 +291,25 @@ export class MoveDeviceCommand implements ICommand {
     }
 
     this._executed = false;
+    const walDeltas: WALDelta[] = [
+      {
+        action: 'DEVICE_MOVE',
+        delta: {
+          instanceId: this._instanceId,
+          targetRackId: this._sourceRackId,
+          newStartU: this._sourceStartU,
+          face: this._sourceFace
+        }
+      }
+    ];
     return {
       success: true,
-      affectedRackIds: Array.from(new Set([this._sourceRackId, this._targetRackId])),
+      affectedRackIds: this._sourceRackId === this._targetRackId
+        ? [this._sourceRackId]
+        : [this._sourceRackId, this._targetRackId],
       affectedDeviceIds: [this._instanceId],
-      affectedCableIds: this._affectedCableIds
+      affectedCableIds: this._affectedCableIds,
+      walDeltas
     };
   }
 

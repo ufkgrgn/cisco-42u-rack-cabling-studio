@@ -1,4 +1,4 @@
-import { ICommand, CommandContext, CommandExecutionResult } from './types';
+import { ICommand, CommandContext, CommandExecutionResult, WALDelta } from './types';
 
 export class MacroCommand implements ICommand {
   readonly id: string;
@@ -31,6 +31,7 @@ export class MacroCommand implements ICommand {
     const affectedRacks = new Set<string>();
     const affectedDevices = new Set<string>();
     const affectedCables = new Set<string>();
+    const walDeltas: WALDelta[] = [];
 
     for (const cmd of this._commands) {
       const res = cmd.execute(context);
@@ -48,13 +49,19 @@ export class MacroCommand implements ICommand {
       res.affectedRackIds?.forEach(id => affectedRacks.add(id));
       res.affectedDeviceIds?.forEach(id => affectedDevices.add(id));
       res.affectedCableIds?.forEach(id => affectedCables.add(id));
+      if (res.walDeltas) {
+        for (let i = 0; i < res.walDeltas.length; i++) {
+          walDeltas.push(res.walDeltas[i]!);
+        }
+      }
     }
 
     return {
       success: true,
       affectedRackIds: Array.from(affectedRacks),
       affectedDeviceIds: Array.from(affectedDevices),
-      affectedCableIds: Array.from(affectedCables)
+      affectedCableIds: Array.from(affectedCables),
+      walDeltas
     };
   }
 
@@ -62,6 +69,7 @@ export class MacroCommand implements ICommand {
     const affectedRacks = new Set<string>();
     const affectedDevices = new Set<string>();
     const affectedCables = new Set<string>();
+    const walDeltas: WALDelta[] = [];
 
     // Undo sub-commands in reverse execution order
     for (let i = this._commands.length - 1; i >= 0; i--) {
@@ -75,13 +83,19 @@ export class MacroCommand implements ICommand {
       res.affectedRackIds?.forEach(id => affectedRacks.add(id));
       res.affectedDeviceIds?.forEach(id => affectedDevices.add(id));
       res.affectedCableIds?.forEach(id => affectedCables.add(id));
+      if (res.walDeltas) {
+        for (let j = 0; j < res.walDeltas.length; j++) {
+          walDeltas.push(res.walDeltas[j]!);
+        }
+      }
     }
 
     return {
       success: true,
       affectedRackIds: Array.from(affectedRacks),
       affectedDeviceIds: Array.from(affectedDevices),
-      affectedCableIds: Array.from(affectedCables)
+      affectedCableIds: Array.from(affectedCables),
+      walDeltas
     };
   }
 
@@ -89,6 +103,7 @@ export class MacroCommand implements ICommand {
     const affectedRacks = new Set<string>();
     const affectedDevices = new Set<string>();
     const affectedCables = new Set<string>();
+    const walDeltas: WALDelta[] = [];
 
     // Redo sub-commands in forward order
     for (const cmd of this._commands) {
@@ -102,13 +117,19 @@ export class MacroCommand implements ICommand {
       res.affectedRackIds?.forEach(id => affectedRacks.add(id));
       res.affectedDeviceIds?.forEach(id => affectedDevices.add(id));
       res.affectedCableIds?.forEach(id => affectedCables.add(id));
+      if (res.walDeltas) {
+        for (let j = 0; j < res.walDeltas.length; j++) {
+          walDeltas.push(res.walDeltas[j]!);
+        }
+      }
     }
 
     return {
       success: true,
       affectedRackIds: Array.from(affectedRacks),
       affectedDeviceIds: Array.from(affectedDevices),
-      affectedCableIds: Array.from(affectedCables)
+      affectedCableIds: Array.from(affectedCables),
+      walDeltas
     };
   }
 
