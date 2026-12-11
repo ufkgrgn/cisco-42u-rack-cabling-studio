@@ -1,18 +1,101 @@
 import { Application, Container } from 'pixi.js';
 import { Camera } from '../camera/Camera';
 import { CameraController } from '../camera/CameraController';
-import { SceneGraph } from '../scene/SceneGraph';
+import { SceneGraph, SceneViewportUpdateResult } from '../scene/SceneGraph';
 import { DragManager } from '../interaction/DragManager';
+import { PortInteractionController } from '../interaction/PortInteractionController';
+import {
+  CableWorkerClient,
+  CableRouteSupersededError,
+  CableWorkerDisposedError,
+} from '../cabling/cableWorkerClient';
+import type {
+  CableEndpointGeometry,
+  CableRouteInput,
+  CableRouteItem,
+} from '../cabling/types';
+import {
+  makePortKey,
+  resolveEndpointWorldPoint,
+  type WorldGeometryIndex,
+} from '../spatial/worldGeometry';
 import { engineBridge } from '../bridge/EngineBridge';
 import { CanvasEngineOptions, EngineStatus, SupportedRendererType } from './types';
-import { RackModel, CableRun } from '../../core/types';
+import { RackModel, CableRun, CableEndpoint } from '../../core/types';
 import { SelectionType } from '../../core/state/selectionStore';
 import { catalogRegistry } from '../../core/catalog/catalogRegistry';
+
+export interface EnginePerformanceMetrics {
+  lastFrameMs: number;
+  visibleRacks: number;
+  totalRacks: number;
+  visibleCableBatches: number;
+  totalCables: number;
+  lodTier: string;
+}
+
+/**
+ * Converts a WorldGeometryIndex and CableRun array into a compact,
+ * structured-clone-friendly CableRouteInput for the off-main-thread worker.
+ */
+export function buildCableRouteInput(
+  geometry: WorldGeometryIndex,
+  cables: readonly CableRun[]
+): CableRouteInput {
+  const endpointsByKey: Record<string, CableEndpointGeometry> = {};
+  const routeItems: CableRouteItem[] = new Array<CableRouteItem>(cables.length);
+
+  const registerEndpoint = (ep: CableEndpoint): string => {
+    const key = makePortKey(ep.deviceInstanceId, ep.portId);
+    if (!Object.prototype.hasOwnProperty.call(endpointsByKey, key)) {
+      const point = resolveEndpointWorldPoint(geometry, ep);
+      if (point) {
+        const deviceRect = geometry.devicesById.get(ep.deviceInstanceId);
+        const rackId = deviceRect?.rackId ?? ep.rackId;
+        const rackRect = geometry.racksById.get(rackId);
+        if (rackRect) {
+          endpointsByKey[key] = {
+            x: point.x,
+            y: point.y,
+            rackId: rackRect.rackId,
+            rackX: rackRect.x,
+            rackWidth: rackRect.width,
+            rackHeight: rackRect.height,
+            topTrayY: rackRect.topTrayY,
+            leftDuctX: rackRect.leftDuctX,
+            rightDuctX: rackRect.rightDuctX,
+          };
+        }
+      }
+    }
+    return key;
+  };
+
+  for (let i = 0; i < cables.length; i++) {
+    const cable = cables[i]!;
+    const fromKey = registerEndpoint(cable.from);
+    const toKey = registerEndpoint(cable.to);
+    routeItems[i] = {
+      id: cable.id,
+      fromKey,
+      toKey,
+      color: cable.color,
+      category: cable.category,
+      routingStyle: cable.routingStyle,
+    };
+  }
+
+  return {
+    cables: routeItems,
+    endpointsByKey,
+  };
+}
 
 /**
  * Core PixiJS v8 Canvas Host & Lifecycle Manager.
  * Handles WebGPU / WebGL fallback, ResizeObserver, DevicePixelRatio updates,
- * decoupled 60 FPS ticker loop, and isolated RenderGroups for multi-rack rendering.
+ * decoupled 60 FPS ticker loop, off-main-thread cable routing, R-Tree port/cable
+ * picking, and isolated RenderGroups for multi-rack rendering.
  */
 export class PixiCanvas {
   public app: Application | null = null;
@@ -21,6 +104,8 @@ export class PixiCanvas {
   public cameraController: CameraController | null = null;
   public sceneGraph: SceneGraph | null = null;
   public dragManager: DragManager | null = null;
+  public cableWorkerClient: CableWorkerClient | null = null;
+  public portInteraction: PortInteractionController | null = null;
 
   // Scene graph container hierarchy
   public stage: Container | null = null;
@@ -33,10 +118,22 @@ export class PixiCanvas {
   private _dprListener: (() => void) | null = null;
   private _disconnectBridge: (() => void) | null = null;
   private _unsubEvents: Array<() => void> = [];
+  private _canvasPointerMove: ((e: PointerEvent) => void) | null = null;
+  private _canvasPointerDown: ((e: PointerEvent) => void) | null = null;
+  private _cachedCanvasRect: DOMRectReadOnly | null = null;
 
   private _isDirty = true;
   private _rafResizeId: number | null = null;
   private _destroyed = false;
+  private _lastFrameMs = 0;
+  private _metrics: EnginePerformanceMetrics = {
+    lastFrameMs: 0,
+    visibleRacks: 0,
+    totalRacks: 0,
+    visibleCableBatches: 0,
+    totalCables: 0,
+    lodTier: 'standard',
+  };
 
   constructor(options: CanvasEngineOptions) {
     this._options = options;
@@ -125,11 +222,36 @@ export class PixiCanvas {
     // Initialize DragManager
     this.dragManager = new DragManager(this.sceneGraph, engineBridge);
 
-    // Synchronize current project state
+    // Initialize Off-Main-Thread Cable Router Client & R-Tree Port/Cable Interaction Controller
+    this.cableWorkerClient = new CableWorkerClient();
+    this.portInteraction = new PortInteractionController({
+      bridge: engineBridge,
+      callbacks: {
+        onCableHighlightChange: (hoveredCableId, selectedCableId) => {
+          this.sceneGraph?.setCableHighlight(hoveredCableId, selectedCableId);
+        },
+        onDirty: () => {
+          this.markDirty();
+        },
+      },
+    });
+
+    // Synchronize current project state (racks -> geometry -> cables)
     const currentProject = engineBridge.getProjectState().project;
     if (currentProject?.racks) {
       this.sceneGraph.syncRacks(currentProject.racks, catalogRegistry);
+      this.portInteraction.rebuildPortIndex(
+        currentProject.racks,
+        catalogRegistry,
+        this.sceneGraph.activeFace
+      );
     }
+    if (currentProject?.cables?.length) {
+      this.syncCables(currentProject.cables);
+    }
+
+    // Attach Canvas Pointer Listeners for R-Tree Port & Cable Interaction
+    this.setupPointerListeners();
 
     // Setup ResizeObserver for responsive layout changes
     this.setupResizeObserver();
@@ -160,6 +282,65 @@ export class PixiCanvas {
     this._isDirty = true;
   }
 
+  public getPerformanceMetrics(): EnginePerformanceMetrics {
+    return { ...this._metrics };
+  }
+
+  private setupPointerListeners(): void {
+    const canvas = this._options.canvas;
+    if (!canvas || typeof canvas.addEventListener !== 'function') return;
+
+    if (typeof canvas.getBoundingClientRect === 'function') {
+      this._cachedCanvasRect = canvas.getBoundingClientRect();
+    }
+
+    const resolveLocalCoords = (e: PointerEvent): { x: number; y: number } => {
+      if (e.target === canvas && Number.isFinite(e.offsetX) && Number.isFinite(e.offsetY)) {
+        return { x: e.offsetX, y: e.offsetY };
+      }
+      const rect = this._cachedCanvasRect;
+      return {
+        x: rect ? e.clientX - rect.left : e.clientX,
+        y: rect ? e.clientY - rect.top : e.clientY,
+      };
+    };
+
+    this._canvasPointerMove = (e: PointerEvent): void => {
+      if (
+        this._destroyed ||
+        !this.camera ||
+        !this.portInteraction ||
+        this.dragManager?.state?.isActive
+      ) {
+        return;
+      }
+      const local = resolveLocalCoords(e);
+      if (!Number.isFinite(local.x) || !Number.isFinite(local.y)) return;
+      const world = this.camera.screenToWorld(local.x, local.y);
+      this.portInteraction.handlePointerMove(world.x, world.y, this.camera.zoom);
+    };
+
+    this._canvasPointerDown = (e: PointerEvent): void => {
+      if (
+        this._destroyed ||
+        e.button !== 0 ||
+        !this.camera ||
+        !this.portInteraction ||
+        this.dragManager?.state?.isActive
+      ) {
+        return;
+      }
+      const local = resolveLocalCoords(e);
+      if (!Number.isFinite(local.x) || !Number.isFinite(local.y)) return;
+      const world = this.camera.screenToWorld(local.x, local.y);
+      this.portInteraction.handlePointerDown(world.x, world.y, this.camera.zoom);
+      this.markDirty();
+    };
+
+    canvas.addEventListener('pointermove', this._canvasPointerMove);
+    canvas.addEventListener('pointerdown', this._canvasPointerDown);
+  }
+
   private setupTicker(): void {
     if (!this.app) return;
 
@@ -173,15 +354,33 @@ export class PixiCanvas {
       const cameraMoving = this.camera?.update(dt) ?? false;
 
       if (cameraMoving || this._isDirty) {
+        const frameStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        let viewportStats: SceneViewportUpdateResult | null = null;
+
         if (this.sceneGraph && this.camera && this.app) {
           const w = this.app.renderer.width / this.app.renderer.resolution;
           const h = this.app.renderer.height / this.app.renderer.resolution;
-          this.sceneGraph.updateViewport(w, h, this.camera.scale, (sx, sy) =>
+          viewportStats = this.sceneGraph.updateViewport(w, h, this.camera.scale, (sx, sy) =>
             this.camera!.screenToWorld(sx, sy)
           );
         }
         this.app?.render();
         this._isDirty = false;
+
+        const frameEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        this._lastFrameMs = Math.max(0, frameEnd - frameStart);
+
+        if (viewportStats && this.sceneGraph) {
+          this._metrics = {
+            lastFrameMs: this._lastFrameMs,
+            visibleRacks: viewportStats.culling.visibleRacks,
+            totalRacks: viewportStats.culling.totalRacks,
+            visibleCableBatches: viewportStats.cables.visibleBatches,
+            totalCables: viewportStats.cables.totalCables,
+            lodTier: this.sceneGraph.lodManager.currentTier,
+          };
+          engineBridge.emit('engine:metrics', { ...this._metrics });
+        }
       }
     });
   }
@@ -215,6 +414,9 @@ export class PixiCanvas {
 
     this.app.renderer.resize(width, height);
     this.camera?.updateScreenBounds(width, height);
+    if (typeof this._options.canvas.getBoundingClientRect === 'function') {
+      this._cachedCanvasRect = this._options.canvas.getBoundingClientRect();
+    }
     this.markDirty();
 
     engineBridge.emit('viewport:resize', {
@@ -281,6 +483,16 @@ export class PixiCanvas {
         } else {
           this.sceneGraph.setActiveFace(face);
         }
+
+        const project = engineBridge.getProjectState().project;
+        if (this.portInteraction && project?.racks) {
+          this.portInteraction.rebuildPortIndex(
+            project.racks,
+            catalogRegistry,
+            this.sceneGraph.activeFace
+          );
+          this.syncCables(project.cables ?? []);
+        }
         this.markDirty();
       }
     });
@@ -313,12 +525,53 @@ export class PixiCanvas {
   private syncRacks(racks: RackModel[]): void {
     if (!this.sceneGraph) return;
     this.sceneGraph.syncRacks(racks, catalogRegistry);
+    this.portInteraction?.rebuildPortIndex(racks, catalogRegistry, this.sceneGraph.activeFace);
+
+    const cables = engineBridge.getProjectState().project?.cables ?? [];
+    this.syncCables(cables);
     this.markDirty();
   }
 
-  private syncCables(_cables: CableRun[]): void {
-    // Cabling pipeline synchronization (integrated in M5)
-    this.markDirty();
+  private syncCables(cables: CableRun[]): void {
+    if (this._destroyed || !this.sceneGraph || !this.cableWorkerClient || !this.portInteraction) {
+      return;
+    }
+
+    if (!cables || cables.length === 0) {
+      this.sceneGraph.setCableGeometry(null);
+      this.portInteraction.rebuildCableIndex(null);
+      this.markDirty();
+      return;
+    }
+
+    let geometry = this.portInteraction.getWorldGeometry();
+    if (!geometry) {
+      const racks = engineBridge.getProjectState().project?.racks ?? [];
+      geometry = this.portInteraction.rebuildPortIndex(
+        racks,
+        catalogRegistry,
+        this.sceneGraph.activeFace
+      );
+    }
+
+    const input = buildCableRouteInput(geometry, cables);
+    void this.cableWorkerClient
+      .route(input)
+      .then((packed) => {
+        if (this._destroyed || !this.sceneGraph || !this.portInteraction) return;
+        this.sceneGraph.setCableGeometry(packed);
+        this.portInteraction.rebuildCableIndex(packed);
+        this.markDirty();
+      })
+      .catch((err: unknown) => {
+        if (
+          err instanceof CableRouteSupersededError ||
+          err instanceof CableWorkerDisposedError
+        ) {
+          return;
+        }
+        console.warn('[PixiCanvas] Cable routing error:', err);
+      });
   }
 
   private syncSelection(type: SelectionType, id: string | null): void {
@@ -328,6 +581,13 @@ export class PixiCanvas {
         dev.setSelected(type === 'device' && dev.instance.instanceId === id);
       }
     }
+
+    const selectedCableId = type === 'cable' ? id : null;
+    this.portInteraction?.setSelectedCableId(selectedCableId);
+    this.sceneGraph.setCableHighlight(
+      this.portInteraction?.getHoveredCableId() ?? null,
+      selectedCableId
+    );
     this.markDirty();
   }
 
@@ -357,6 +617,20 @@ export class PixiCanvas {
       this._rafResizeId = null;
     }
 
+    // Remove canvas pointer listeners
+    const canvas = this._options.canvas;
+    if (canvas && typeof canvas.removeEventListener === 'function') {
+      if (this._canvasPointerMove) {
+        canvas.removeEventListener('pointermove', this._canvasPointerMove);
+      }
+      if (this._canvasPointerDown) {
+        canvas.removeEventListener('pointerdown', this._canvasPointerDown);
+      }
+    }
+    this._canvasPointerMove = null;
+    this._canvasPointerDown = null;
+    this._cachedCanvasRect = null;
+
     // Disconnect observers & listeners
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
@@ -376,8 +650,17 @@ export class PixiCanvas {
     this.cameraController?.detach();
     this.cameraController = null;
 
+    this.cableWorkerClient?.dispose();
+    this.cableWorkerClient = null;
+
+    this.portInteraction?.dispose();
+    this.portInteraction = null;
+
     this.dragManager?.destroy();
     this.dragManager = null;
+
+    this.sceneGraph?.destroy();
+    this.sceneGraph = null;
 
     // Destroy Pixi Application without removing canvas from DOM (React owns canvas node)
     if (this.app) {
@@ -392,7 +675,6 @@ export class PixiCanvas {
     this.stage = null;
     this.worldContainer = null;
     this.uiContainer = null;
-    this.sceneGraph = null;
     this.camera = null;
   }
 }

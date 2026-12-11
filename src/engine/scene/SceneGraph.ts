@@ -6,8 +6,16 @@ import { Container } from 'pixi.js';
 import { RackContainer } from './RackContainer';
 import { FrustumCuller } from './FrustumCuller';
 import { LODManager } from './LODManager';
+import { CableBatchRenderer, CableBatchRenderStats } from './CableBatchRenderer';
+import { PackedCableGeometry } from '../cabling/types';
 import { RackModel, DeviceCatalogItem } from '../../core/types';
 import { CullingStats } from './types';
+
+export interface SceneViewportUpdateResult {
+  culling: CullingStats;
+  lodChanged: boolean;
+  cables: CableBatchRenderStats;
+}
 
 export class SceneGraph {
   public worldContainer: Container;
@@ -15,6 +23,7 @@ export class SceneGraph {
   public rackLayer: Container;
   public cablingLayer: Container;
   public interactionLayer: Container;
+  public cableBatchRenderer: CableBatchRenderer;
 
   public rackContainers = new Map<string, RackContainer>();
   public culler: FrustumCuller;
@@ -27,6 +36,9 @@ export class SceneGraph {
     this.rackLayer = new Container();
     this.cablingLayer = new Container();
     this.interactionLayer = new Container();
+
+    this.cableBatchRenderer = new CableBatchRenderer();
+    this.cablingLayer.addChild(this.cableBatchRenderer);
 
     this.worldContainer.addChild(this.backgroundLayer);
     this.worldContainer.addChild(this.rackLayer);
@@ -89,13 +101,21 @@ export class SceneGraph {
     });
   }
 
+  public setCableGeometry(geometry: PackedCableGeometry | null): void {
+    this.cableBatchRenderer.setGeometry(geometry);
+  }
+
+  public setCableHighlight(hoveredCableId: string | null, selectedCableId: string | null): void {
+    this.cableBatchRenderer.setHighlight(hoveredCableId, selectedCableId);
+  }
+
   public updateViewport(
     screenWidth: number,
     screenHeight: number,
     cameraZoom: number,
     screenToWorld: (sx: number, sy: number) => { x: number; y: number }
-  ): { culling: CullingStats; lodChanged: boolean } {
-    // 1. Frustum Culling
+  ): SceneViewportUpdateResult {
+    // 1. Frustum Culling (Racks)
     const bounds = this.culler.computeViewportBounds(screenWidth, screenHeight, screenToWorld);
     const culling = this.culler.cullRacks(this.rackContainers, bounds);
 
@@ -106,7 +126,19 @@ export class SceneGraph {
     }
     this.lodManager.syncVisibleRacks(this.rackContainers.values());
 
-    return { culling, lodChanged: changed };
+    // 3. Batched Cable Frustum Culling & LOD Clarity
+    this.cableBatchRenderer.updateViewport(
+      {
+        minX: bounds.left,
+        minY: bounds.top,
+        maxX: bounds.right,
+        maxY: bounds.bottom,
+      },
+      this.lodManager.currentTier
+    );
+    const cables = this.cableBatchRenderer.getStats();
+
+    return { culling, lodChanged: changed, cables };
   }
 
   public findRackAt(
@@ -125,5 +157,31 @@ export class SceneGraph {
       return rack;
     }
     return null;
+  }
+
+  public destroy(): void {
+    for (const container of this.rackContainers.values()) {
+      if (container.parent) {
+        container.parent.removeChild(container);
+      }
+      if (!container.destroyed) {
+        container.destroy({ children: true });
+      }
+    }
+    this.rackContainers.clear();
+
+    if (!this.cableBatchRenderer.destroyed) {
+      if (this.cableBatchRenderer.parent) {
+        this.cableBatchRenderer.parent.removeChild(this.cableBatchRenderer);
+      }
+      this.cableBatchRenderer.destroy({ children: true });
+    }
+
+    if (!this.worldContainer.destroyed) {
+      if (this.worldContainer.parent) {
+        this.worldContainer.parent.removeChild(this.worldContainer);
+      }
+      this.worldContainer.destroy({ children: true });
+    }
   }
 }

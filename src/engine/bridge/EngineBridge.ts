@@ -14,6 +14,24 @@ export interface EngineBridgeEventMap {
   'device:drag-move': { screenX?: number; screenY?: number; worldX?: number; worldY?: number; snappedU?: number; targetRackId?: string; isValid?: boolean };
   'device:drag-end': { screenX?: number; screenY?: number; instanceId?: string; targetRackId?: string; targetU?: number };
   'port:hover': { endpoint: CableEndpoint | null };
+  'port:click': { endpoint: CableEndpoint };
+  'cable:hover': { cableId: string | null };
+  'cable:select': { cableId: string | null };
+  'cabling:pending': { from: CableEndpoint | null };
+  'cabling:validation-error': {
+    reason: string;
+    code?: string;
+    from: CableEndpoint;
+    to: CableEndpoint;
+  };
+  'engine:metrics': {
+    lastFrameMs: number;
+    visibleRacks: number;
+    totalRacks: number;
+    visibleCableBatches: number;
+    totalCables: number;
+    lodTier: string;
+  };
   'selection:change': { type: SelectionType; id: string | null };
 
   // App -> Engine events
@@ -26,10 +44,11 @@ export interface EngineBridgeEventMap {
 }
 
 type EventCallback<T> = (data: T) => void;
+type StoredEventCallback = (data: never) => void;
 
 export class EngineBridge {
   private static _instance: EngineBridge;
-  private _listeners: Map<keyof EngineBridgeEventMap, Set<EventCallback<any>>> = new Map();
+  private _listeners: Map<keyof EngineBridgeEventMap, Set<StoredEventCallback>> = new Map();
   private _unsubscribeStore: (() => void) | null = null;
 
   private constructor() {}
@@ -47,18 +66,18 @@ export class EngineBridge {
     if (!this._listeners.has(event)) {
       this._listeners.set(event, new Set());
     }
-    this._listeners.get(event)!.add(callback);
+    this._listeners.get(event)!.add(callback as StoredEventCallback);
     return () => this.off(event, callback);
   }
 
   off<K extends keyof EngineBridgeEventMap>(event: K, callback: EventCallback<EngineBridgeEventMap[K]>): void {
-    this._listeners.get(event)?.delete(callback);
+    this._listeners.get(event)?.delete(callback as StoredEventCallback);
   }
 
   emit<K extends keyof EngineBridgeEventMap>(event: K, data: EngineBridgeEventMap[K]): void {
     const set = this._listeners.get(event);
     if (set) {
-      set.forEach(cb => cb(data));
+      set.forEach((cb) => (cb as EventCallback<EngineBridgeEventMap[K]>)(data));
     }
   }
 
