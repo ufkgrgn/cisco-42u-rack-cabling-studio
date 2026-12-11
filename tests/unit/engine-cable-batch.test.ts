@@ -1,0 +1,613 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { Graphics, Text } from 'pixi.js';
+import {
+  clearPortAtlasCache,
+  createPortGlyph,
+  getPortAtlasCacheSize,
+  getPortGlyphSpec,
+  getPortGraphicsContext,
+  resolvePortGlyphKey,
+} from '../../src/engine/scene/PortAtlas';
+import {
+  CableBatchRenderer,
+  CableRenderBatchData,
+} from '../../src/engine/scene/CableBatchRenderer';
+import { DeviceContainer } from '../../src/engine/scene/DeviceContainer';
+import { RackContainer } from '../../src/engine/scene/RackContainer';
+import { LODTier } from '../../src/engine/scene/types';
+import { assignParametricPortCoords } from '../../src/core/catalog/faceplateLayout';
+import { BTU_PER_WATT } from '../../src/core/domain/powerBudget';
+import type { DeviceCatalogItem, DeviceInstance, PortDefinition, RackModel } from '../../src/core/types';
+
+interface TestCableInput {
+  id: string;
+  rackId: string;
+  color: number;
+  categoryCode?: number;
+  lengthMeters?: number;
+  points: ReadonlyArray<[number, number]>;
+}
+
+function packTestCables(cables: readonly TestCableInput[]): CableRenderBatchData {
+  const totalVertices = cables.reduce((sum, c) => sum + c.points.length, 0);
+  const vertices = new Float32Array(totalVertices * 2);
+  const vertexOffsets = new Uint32Array(cables.length);
+  const vertexCounts = new Uint32Array(cables.length);
+  const colors = new Uint32Array(cables.length);
+  const bounds = new Float32Array(cables.length * 4);
+  const lengthMeters = new Float32Array(cables.length);
+  const categoryCodes = new Uint8Array(cables.length);
+  const cableIds: string[] = [];
+  const rackIds: string[] = [];
+
+  let cursor = 0;
+  for (let i = 0; i < cables.length; i++) {
+    const cable = cables[i]!;
+    vertexOffsets[i] = cursor;
+    vertexCounts[i] = cable.points.length;
+    colors[i] = cable.color;
+    lengthMeters[i] = cable.lengthMeters ?? 1.5;
+    categoryCodes[i] = cable.categoryCode ?? 0;
+    cableIds.push(cable.id);
+    rackIds.push(cable.rackId);
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (let k = 0; k < cable.points.length; k++) {
+      const [x, y] = cable.points[k]!;
+      vertices[(cursor + k) * 2] = x;
+      vertices[(cursor + k) * 2 + 1] = y;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+
+    bounds[i * 4] = minX;
+    bounds[i * 4 + 1] = minY;
+    bounds[i * 4 + 2] = maxX;
+    bounds[i * 4 + 3] = maxY;
+    cursor += cable.points.length;
+  }
+
+  return {
+    vertices,
+    vertexOffsets,
+    vertexCounts,
+    colors,
+    bounds,
+    lengthMeters,
+    categoryCodes,
+    cableIds,
+    rackIds,
+  };
+}
+
+describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContainer & RackContainer', () => {
+  beforeEach(() => {
+    clearPortAtlasCache();
+  });
+
+  afterEach(() => {
+    clearPortAtlasCache();
+  });
+
+  describe('PortAtlas Shared GraphicsContext Cache', () => {
+    it('maps all standard connector types and lazily caches shared GraphicsContexts', () => {
+      expect(getPortAtlasCacheSize()).toBe(0);
+
+      // Equivalent optical/power variants share canonical glyph keys and GraphicsContext instances
+      expect(resolvePortGlyphKey('sfp')).toBe('sfp');
+      expect(resolvePortGlyphKey('sfp+')).toBe('sfp');
+      expect(resolvePortGlyphKey('sfp28')).toBe('sfp');
+      expect(resolvePortGlyphKey('qsfp+')).toBe('qsfp');
+      expect(resolvePortGlyphKey('qsfp28')).toBe('qsfp');
+      expect(resolvePortGlyphKey('c13')).toBe('c13');
+      expect(resolvePortGlyphKey('c14')).toBe('c13');
+      expect(resolvePortGlyphKey('c19')).toBe('c19');
+      expect(resolvePortGlyphKey('c20')).toBe('c19');
+
+      const sfpCtx = getPortGraphicsContext('sfp');
+      const sfpPlusCtx = getPortGraphicsContext('sfp+');
+      const sfp28Ctx = getPortGraphicsContext('sfp28');
+      expect(sfpPlusCtx).toBe(sfpCtx);
+      expect(sfp28Ctx).toBe(sfpCtx);
+
+      const qsfpCtx = getPortGraphicsContext('qsfp28');
+      const rj45Ctx = getPortGraphicsContext('rj45');
+      const lcCtx = getPortGraphicsContext('lc');
+      const scCtx = getPortGraphicsContext('sc');
+      const mpoCtx = getPortGraphicsContext('mpo');
+      const c13Ctx = getPortGraphicsContext('c13');
+      const c19Ctx = getPortGraphicsContext('c19');
+      const termCtx = getPortGraphicsContext('terminal');
+      const dacCtx = getPortGraphicsContext('dac');
+
+      expect(getPortAtlasCacheSize()).toBe(10);
+      expect(rj45Ctx).not.toBe(sfpCtx);
+      expect(qsfpCtx).not.toBe(sfpCtx);
+      expect(lcCtx).not.toBe(scCtx);
+      expect(mpoCtx).not.toBe(lcCtx);
+      expect(c13Ctx).not.toBe(c19Ctx);
+      expect(termCtx).not.toBe(dacCtx);
+
+      expect(getPortGlyphSpec('qsfp28').width).toBeGreaterThan(getPortGlyphSpec('sfp28').width);
+
+      const glyph = createPortGlyph('rj45', 142, 16, 'gi1/0/1');
+      expect(glyph.context).toBe(rj45Ctx);
+      expect(glyph.x).toBe(142);
+      expect(glyph.y).toBe(16);
+      expect(glyph.label).toBe('gi1/0/1');
+      glyph.destroy({ context: false });
+      expect(rj45Ctx.destroyed).toBe(false);
+
+      clearPortAtlasCache();
+      expect(getPortAtlasCacheSize()).toBe(0);
+      expect(rj45Ctx.destroyed).toBe(true);
+
+      // Re-acquiring after clear creates a fresh, live context
+      const freshRj45 = getPortGraphicsContext('rj45');
+      expect(freshRj45.destroyed).toBe(false);
+      expect(freshRj45).not.toBe(rj45Ctx);
+    });
+  });
+
+  describe('CableBatchRenderer', () => {
+    it('batches cables by rackId (+ inter-rack) and groups strokes by color inside each rack', () => {
+      const renderer = new CableBatchRenderer();
+      const data = packTestCables([
+        // Rack 0: 3 cables, 2 blue + 1 yellow -> 1 Graphics node with 2 stroke instructions
+        { id: 'c1', rackId: 'rack_0', color: 0x2563eb, points: [[100, 100], [26, 100], [26, 200], [100, 200]] },
+        { id: 'c2', rackId: 'rack_0', color: 0x2563eb, points: [[120, 100], [32, 100], [32, 240], [120, 240]] },
+        { id: 'c3', rackId: 'rack_0', color: 0xeab308, points: [[140, 100], [38, 100], [38, 300], [140, 300]] },
+        // Rack 1: 2 cables, both green -> 1 Graphics node with 1 stroke instruction
+        { id: 'c4', rackId: 'rack_1', color: 0x22c55e, points: [[850, 150], [780, 150], [780, 400], [850, 400]] },
+        { id: 'c5', rackId: 'rack_1', color: 0x22c55e, points: [[870, 150], [786, 150], [786, 450], [870, 450]] },
+        // Inter-rack: 1 cable spanning rack_0 to rack_2
+        { id: 'c6', rackId: 'inter-rack', color: 0x38bdf8, categoryCode: 1, points: [[100, 120], [26, 120], [26, -30], [1534, -30], [1534, 220], [1620, 220]] },
+      ]);
+
+      renderer.setGeometry(data);
+
+      const stats = renderer.getStats();
+      expect(stats.totalCables).toBe(6);
+      expect(stats.totalBatches).toBe(3); // rack_0, rack_1, inter-rack
+      expect(stats.visibleBatches).toBe(3);
+      expect(stats.drawVertices).toBe(4 + 4 + 4 + 4 + 4 + 6);
+
+      // Verify stroke batching inside each rack Graphics context
+      const rack0Batch = renderer.getRackBatch('rack_0')!;
+      const rack1Batch = renderer.getRackBatch('rack_1')!;
+      const interBatch = renderer.getRackBatch('inter-rack')!;
+      expect(rack0Batch).toBeInstanceOf(Graphics);
+      expect(rack1Batch).toBeInstanceOf(Graphics);
+      expect(interBatch).toBeInstanceOf(Graphics);
+
+      // rack_0 had 3 cables in 2 distinct colors -> exactly 2 stroke instructions
+      expect(rack0Batch.context.instructions.length).toBe(2);
+      // rack_1 had 2 cables in 1 color -> exactly 1 stroke instruction
+      expect(rack1Batch.context.instructions.length).toBe(1);
+      // inter-rack sits behind intra-rack batches (child index 0)
+      expect(renderer.batchLayer.children[0]).toBe(interBatch);
+
+      renderer.destroy();
+    });
+
+    it('culls off-screen rack batches via O(1) AABB intersection and updates LOD alpha without rebuilding', () => {
+      const renderer = new CableBatchRenderer();
+      const data = packTestCables([
+        { id: 'c_r0', rackId: 'rack_0', color: 0x2563eb, points: [[50, 100], [50, 500], [200, 500]] },
+        { id: 'c_r1', rackId: 'rack_1', color: 0x22c55e, points: [[800, 100], [800, 500], [950, 500]] },
+        { id: 'c_r2', rackId: 'rack_2', color: 0xf97316, points: [[1600, 100], [1600, 500], [1750, 500]] },
+      ]);
+
+      renderer.setGeometry(data);
+      const genAfterBuild = renderer.getBuildGeneration();
+
+      // Viewport covers only rack_0 (X: 0..600)
+      renderer.updateViewport({ minX: 0, minY: 0, maxX: 600, maxY: 1200 }, LODTier.OVERVIEW);
+
+      expect(renderer.getBuildGeneration()).toBe(genAfterBuild);
+      expect(renderer.getRackBatch('rack_0')?.visible).toBe(true);
+      expect(renderer.getRackBatch('rack_1')?.visible).toBe(false);
+      expect(renderer.getRackBatch('rack_2')?.visible).toBe(false);
+      expect(renderer.batchLayer.alpha).toBeLessThan(0.6); // Subtle overview alpha
+
+      let stats = renderer.getStats();
+      expect(stats.visibleBatches).toBe(1);
+      expect(stats.totalBatches).toBe(3);
+      expect(stats.drawVertices).toBe(3);
+
+      // Pan to cover rack_1 and rack_2 at DETAILED LOD
+      renderer.updateViewport({ minX: 750, minY: 0, maxX: 1800, maxY: 1200 }, LODTier.DETAILED);
+      expect(renderer.getBuildGeneration()).toBe(genAfterBuild);
+      expect(renderer.getRackBatch('rack_0')?.visible).toBe(false);
+      expect(renderer.getRackBatch('rack_1')?.visible).toBe(true);
+      expect(renderer.getRackBatch('rack_2')?.visible).toBe(true);
+      expect(renderer.batchLayer.alpha).toBe(1.0);
+
+      stats = renderer.getStats();
+      expect(stats.visibleBatches).toBe(2);
+      expect(stats.drawVertices).toBe(6);
+
+      renderer.destroy();
+    });
+
+    it('renders hovered and selected cables in O(1) on overlayGraphics without rebuilding base batches', () => {
+      const renderer = new CableBatchRenderer();
+      const data = packTestCables([
+        { id: 'cab-1', rackId: 'rack_0', color: 0x3b82f6, points: [[100, 100], [26, 100], [26, 300], [100, 300]] },
+        { id: 'cab-2', rackId: 'rack_0', color: 0xef4444, points: [[150, 120], [32, 120], [32, 340], [150, 340]] },
+      ]);
+
+      renderer.setGeometry(data);
+      const genBefore = renderer.getBuildGeneration();
+      const batchRefBefore = renderer.getRackBatch('rack_0');
+      const batchInstructionsBefore = batchRefBefore!.context.instructions.length;
+
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(0);
+
+      // Hover cab-1 only (halo + core = 2 stroke instructions)
+      renderer.setHighlight('cab-1', null);
+      expect(renderer.getBuildGeneration()).toBe(genBefore);
+      expect(renderer.getRackBatch('rack_0')).toBe(batchRefBefore);
+      expect(renderer.getRackBatch('rack_0')!.context.instructions.length).toBe(batchInstructionsBefore);
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(2);
+
+      // Hover cab-1 + select cab-2 (2 + 3 = 5 stroke instructions)
+      renderer.setHighlight('cab-1', 'cab-2');
+      expect(renderer.getBuildGeneration()).toBe(genBefore);
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(5);
+      expect(renderer.overlayGraphics.alpha).toBe(1.0);
+
+      // Clear highlights -> overlay becomes empty, base batches still untouched
+      renderer.setHighlight(null, null);
+      expect(renderer.getBuildGeneration()).toBe(genBefore);
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(0);
+
+      renderer.destroy();
+    });
+
+    it('handles 5,000 cables across 100 racks cleanly and releases resources on destroy()', () => {
+      const renderer = new CableBatchRenderer();
+      const palette = [0x2563eb, 0x22c55e, 0xeab308, 0xef4444, 0x38bdf8];
+      const cables: TestCableInput[] = [];
+
+      for (let i = 0; i < 5000; i++) {
+        const rackIdx = i % 100;
+        const rx = rackIdx * 754;
+        const isInter = i >= 4800;
+        cables.push({
+          id: `cable_${i}`,
+          rackId: isInter ? 'inter-rack' : `rack_${rackIdx}`,
+          color: palette[i % palette.length]!,
+          categoryCode: i % 4,
+          points: isInter
+            ? [[rx + 100, 120], [rx + 26, 120], [rx + 26, -32], [rx + 780, -32], [rx + 780, 240]]
+            : [[rx + 120, 100 + (i % 20) * 32], [rx + 26, 100 + (i % 20) * 32], [rx + 26, 400], [rx + 180, 400]],
+        });
+      }
+
+      const packed = packTestCables(cables);
+      renderer.setGeometry(packed);
+
+      const fullStats = renderer.getStats();
+      expect(fullStats.totalCables).toBe(5000);
+      expect(fullStats.totalBatches).toBe(101); // 100 racks + inter-rack
+      expect(fullStats.visibleBatches).toBe(101);
+
+      // Cull to first 3 racks (X: 0..2200)
+      const gen = renderer.getBuildGeneration();
+      renderer.updateViewport({ minX: 0, minY: -100, maxX: 2200, maxY: 1500 }, LODTier.STANDARD);
+      const culledStats = renderer.getStats();
+      expect(culledStats.visibleBatches).toBeLessThanOrEqual(4); // rack_0, rack_1, rack_2 + inter-rack
+      expect(culledStats.drawVertices).toBeLessThan(fullStats.drawVertices * 0.15);
+
+      // Highlight one cable without rebuilding
+      renderer.setHighlight('cable_2500', 'cable_4999');
+      expect(renderer.getBuildGeneration()).toBe(gen);
+      expect(renderer.overlayGraphics.context.instructions.length).toBeGreaterThan(0);
+
+      // Clear with null geometry
+      renderer.setGeometry(null);
+      expect(renderer.getStats()).toEqual({
+        totalCables: 0,
+        visibleBatches: 0,
+        totalBatches: 0,
+        drawVertices: 0,
+      });
+
+      // Destroy cleanly
+      renderer.destroy();
+      expect(renderer.destroyed).toBe(true);
+    });
+  });
+
+  describe('DeviceContainer Lazy Detailed Build & Parametric Port Alignment', () => {
+    function createSwitchCatalogItem(): DeviceCatalogItem {
+      const ports: PortDefinition[] = [
+        ...Array.from({ length: 48 }, (_, i) => ({
+          id: `gi1/0/${i + 1}`,
+          name: `Gi1/0/${i + 1}`,
+          type: 'rj45' as const,
+        })),
+        ...Array.from({ length: 4 }, (_, i) => ({
+          id: `te1/1/${i + 1}`,
+          name: `Te1/1/${i + 1}`,
+          type: 'sfp+' as const,
+        })),
+      ];
+
+      const rearPorts: PortDefinition[] = [
+        { id: 'psu-a', name: 'PSU A', type: 'c14', facing: 'rear' },
+        { id: 'psu-b', name: 'PSU B', type: 'c14', facing: 'rear' },
+        { id: 'con0', name: 'Console', type: 'terminal', facing: 'rear' },
+      ];
+
+      return {
+        id: 'cisco-c9300-48p',
+        name: 'Cisco Catalyst 9300-48P',
+        category: 'switch',
+        u: 1,
+        manufacturer: 'Cisco',
+        powerWatts: 480,
+        dualPsu: true,
+        ports,
+        rearPorts,
+      };
+    }
+
+    function createSwitchInstance(startU = 10): DeviceInstance {
+      return {
+        instanceId: 'dev_sw_1',
+        catalogId: 'cisco-c9300-48p',
+        rackId: 'rack_0',
+        startU,
+        uHeight: 1,
+        face: 'front',
+      };
+    }
+
+    it('defers buildDetailed() until first LODTier.DETAILED transition and reuses PortAtlas contexts', () => {
+      const catalogItem = createSwitchCatalogItem();
+      const device = new DeviceContainer(createSwitchInstance(), catalogItem);
+
+      // Initial STANDARD LOD must NOT build detailed port geometry
+      expect(device.currentLOD).toBe(LODTier.STANDARD);
+      expect(device.isDetailedBuilt).toBe(false);
+      expect(device.detailedView.children.length).toBe(0);
+      expect(getPortAtlasCacheSize()).toBe(0);
+
+      // Transitioning to OVERVIEW and back to STANDARD keeps detailedView unbuilt
+      device.setLOD(LODTier.OVERVIEW);
+      expect(device.isDetailedBuilt).toBe(false);
+      expect(device.detailedView.children.length).toBe(0);
+
+      device.setLOD(LODTier.STANDARD);
+      expect(device.isDetailedBuilt).toBe(false);
+      expect(device.detailedView.children.length).toBe(0);
+
+      // First entry into DETAILED lazily builds all 52 ports using only 2 shared PortAtlas contexts
+      device.setLOD(LODTier.DETAILED);
+      expect(device.isDetailedBuilt).toBe(true);
+      expect(device.detailedView.visible).toBe(true);
+      expect(device.detailedView.children.length).toBe(52);
+      expect(getPortAtlasCacheSize()).toBe(2); // 'rj45' + 'sfp'
+
+      // Destroying device must NOT destroy shared PortAtlas contexts
+      const rj45Ctx = getPortGraphicsContext('rj45');
+      device.destroy(true);
+      expect(rj45Ctx.destroyed).toBe(false);
+    });
+
+    it('aligns every detailed port glyph 1:1 with assignParametricPortCoords inside the 480px chassis', () => {
+      const catalogItem = createSwitchCatalogItem();
+      const device = new DeviceContainer(createSwitchInstance(), catalogItem);
+      device.setLOD(LODTier.DETAILED);
+
+      const expected = assignParametricPortCoords(catalogItem.ports, device.uHeight, {
+        preserveExisting: true,
+        category: catalogItem.category,
+        defaultFacing: 'front',
+      });
+
+      const resolved = device.getResolvedPorts();
+      expect(resolved.length).toBe(expected.length);
+      expect(device.detailedView.children.length).toBe(expected.length);
+
+      const seenCoords = new Set<string>();
+      for (let i = 0; i < expected.length; i++) {
+        const exp = expected[i]!;
+        const actual = resolved[i]!;
+        const glyph = device.detailedView.children[i]!;
+
+        const expectedX = 24 + exp.xPct! * 480;
+        const expectedY = exp.yPct! * device.heightPx;
+
+        expect(actual.id).toBe(exp.id);
+        expect(glyph.label).toBe(exp.id);
+        expect(glyph.x).toBeCloseTo(expectedX, 4);
+        expect(glyph.y).toBeCloseTo(expectedY, 4);
+        expect(glyph.x).toBeGreaterThanOrEqual(24);
+        expect(glyph.x).toBeLessThanOrEqual(504);
+        expect(glyph.y).toBeGreaterThanOrEqual(0);
+        expect(glyph.y).toBeLessThanOrEqual(device.heightPx);
+
+        const coordKey = `${glyph.x.toFixed(2)},${glyph.y.toFixed(2)}`;
+        expect(seenCoords.has(coordKey)).toBe(false);
+        seenCoords.add(coordKey);
+      }
+
+      device.destroy({ children: true });
+    });
+
+    it('invalidates detailedView cleanly on setActiveFace() and rebuilds lazily for rearPorts', () => {
+      const catalogItem = createSwitchCatalogItem();
+      const device = new DeviceContainer(createSwitchInstance(), catalogItem);
+
+      // Build front detailed ports, then drop back to STANDARD
+      device.setLOD(LODTier.DETAILED);
+      expect(device.detailedView.children.length).toBe(52);
+      device.setLOD(LODTier.STANDARD);
+
+      // Flipping to rear while at STANDARD must clear & defer rebuild until DETAILED
+      device.setActiveFace('rear');
+      expect(device.isDetailedBuilt).toBe(false);
+      expect(device.detailedView.children.length).toBe(0);
+
+      // Entering DETAILED on rear face builds the 3 rearPorts parametrically
+      device.setLOD(LODTier.DETAILED);
+      expect(device.isDetailedBuilt).toBe(true);
+      expect(device.detailedView.children.length).toBe(3);
+
+      const expectedRear = assignParametricPortCoords(catalogItem.rearPorts!, device.uHeight, {
+        preserveExisting: true,
+        category: catalogItem.category,
+        defaultFacing: 'rear',
+      });
+      for (let i = 0; i < expectedRear.length; i++) {
+        const glyph = device.detailedView.children[i]!;
+        expect(glyph.x).toBeCloseTo(24 + expectedRear[i]!.xPct! * 480, 4);
+        expect(glyph.y).toBeCloseTo(expectedRear[i]!.yPct! * device.heightPx, 4);
+      }
+
+      device.destroy({ children: true });
+    });
+  });
+
+  describe('RackContainer Reuse & Power/BTU Overview Telemetry', () => {
+    const catalog = new Map<string, DeviceCatalogItem>([
+      [
+        'sw-500w',
+        {
+          id: 'sw-500w',
+          name: 'Switch 500W',
+          category: 'switch',
+          u: 1,
+          manufacturer: 'Cisco',
+          powerWatts: 500,
+          ports: [{ id: 'p1', name: 'P1', type: 'rj45' }],
+        },
+      ],
+      [
+        'srv-750w',
+        {
+          id: 'srv-750w',
+          name: 'Server 750W',
+          category: 'server',
+          u: 2,
+          manufacturer: 'Dell',
+          powerWatts: 750,
+          ports: [{ id: 'n1', name: 'NIC1', type: 'rj45' }],
+        },
+      ],
+      [
+        'pdu-3680w',
+        {
+          id: 'pdu-3680w',
+          name: 'Rack PDU 16A',
+          category: 'pdu',
+          u: 1,
+          manufacturer: 'APC',
+          powerWatts: 3680,
+          ports: [{ id: 'out1', name: 'Out 1', type: 'c13' }],
+        },
+      ],
+    ]);
+
+    function getBadgeText(rack: RackContainer): string {
+      const textNode = rack.badgeContainer.children.find((c): c is Text => c instanceof Text);
+      return textNode ? textNode.text : '';
+    }
+
+    it('reuses DeviceContainer on move and updates both position and dev.instance.startU', () => {
+      const rackModel: RackModel = {
+        id: 'rack_move',
+        name: 'Core Rack A',
+        totalU: 42,
+        widthMm: 600,
+        depthMm: 1000,
+        maxLoadKg: 1000,
+        positionX: 0,
+        devices: [
+          {
+            instanceId: 'dev_1',
+            catalogId: 'sw-500w',
+            rackId: 'rack_move',
+            startU: 10,
+            uHeight: 1,
+            face: 'front',
+          },
+        ],
+      };
+
+      const rack = new RackContainer(rackModel);
+      rack.syncDevices(rackModel.devices, catalog);
+
+      const initialDev = rack.deviceMap.get('dev_1')!;
+      expect(initialDev.instance.startU).toBe(10);
+      expect(initialDev.y).toBe(32 + (42 - 10) * 32);
+
+      // Move dev_1 from U10 to U25 (immutable new DeviceInstance object)
+      const movedDevices: DeviceInstance[] = [
+        {
+          ...rackModel.devices[0]!,
+          startU: 25,
+        },
+      ];
+      rack.syncDevices(movedDevices, catalog);
+
+      const reusedDev = rack.deviceMap.get('dev_1')!;
+      expect(reusedDev).toBe(initialDev); // Container reused
+      expect(reusedDev.instance.startU).toBe(25); // Not stale!
+      expect(reusedDev.y).toBe(32 + (42 - 25) * 32);
+
+      rack.destroy({ children: true });
+    });
+
+    it('renders real power/BTU telemetry from calculateRackPowerBudget and handles empty racks', () => {
+      const emptyRackModel: RackModel = {
+        id: 'rack_power',
+        name: 'Compute Cab 1',
+        totalU: 42,
+        widthMm: 600,
+        depthMm: 1000,
+        maxLoadKg: 1200,
+        positionX: 0,
+        devices: [],
+      };
+
+      const rack = new RackContainer(emptyRackModel);
+      expect(rack.powerBudget?.totalWatts).toBe(0);
+      expect(rack.powerBudget?.totalBtuPerHour).toBe(0);
+      expect(getBadgeText(rack)).toContain('Power: 0W');
+      expect(getBadgeText(rack)).toContain('0 BTU/h');
+
+      // Populate with 500W switch + 750W server + 3680W PDU => 1250W load
+      rack.syncDevices(
+        [
+          { instanceId: 'd1', catalogId: 'sw-500w', rackId: 'rack_power', startU: 10, uHeight: 1, face: 'front' },
+          { instanceId: 'd2', catalogId: 'srv-750w', rackId: 'rack_power', startU: 12, uHeight: 2, face: 'front' },
+          { instanceId: 'd3', catalogId: 'pdu-3680w', rackId: 'rack_power', startU: 1, uHeight: 1, face: 'rear' },
+        ],
+        catalog
+      );
+
+      const expectedBtu = Math.round(1250 * BTU_PER_WATT);
+      expect(rack.powerBudget?.totalWatts).toBe(1250);
+      expect(Math.round(rack.powerBudget?.totalBtuPerHour ?? 0)).toBe(expectedBtu);
+      expect(rack.powerBudget?.pduUtilizationPct).toBeCloseTo((1250 / 3680) * 100, 1);
+
+      const badgeText = getBadgeText(rack);
+      expect(badgeText).toContain('Devices: 3');
+      expect(badgeText).toContain('1250W');
+      expect(badgeText).toContain(`${expectedBtu} BTU/h`);
+      expect(badgeText).toContain('PDU 34%');
+
+      rack.destroy({ children: true });
+    });
+  });
+});

@@ -1,13 +1,27 @@
 // ============================================================================
 // DeviceContainer: 3-Tier Multi-LOD Device Twin
+// Uses lazy DETAILED faceplate construction + PortAtlas shared GraphicsContext
+// + deterministic parametric port coordinates (assignParametricPortCoords).
 // ============================================================================
 
-import { Container, Graphics, Text } from 'pixi.js';
-import { DeviceInstance, DeviceCatalogItem } from '../../core/types';
+import { Container, DestroyOptions, Graphics, Text } from 'pixi.js';
+import type { DeviceInstance, DeviceCatalogItem, PortDefinition } from '../../core/types';
+import { assignParametricPortCoords } from '../../core/catalog/faceplateLayout';
+import { createPortGlyph } from './PortAtlas';
 import { LODTier } from './types';
 
+export interface ResolvedDevicePort {
+  readonly id: string;
+  readonly name: string;
+  readonly type: PortDefinition['type'];
+  readonly xPct: number;
+  readonly yPct: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 export class DeviceContainer extends Container {
-  public readonly instance: DeviceInstance;
+  private _instance: DeviceInstance;
   public readonly catalogItem: DeviceCatalogItem;
   public readonly uHeight: number;
   public readonly heightPx: number;
@@ -22,10 +36,12 @@ export class DeviceContainer extends Container {
   public currentLOD: LODTier | null = null;
   private _isSelected = false;
   private _selectionBorder: Graphics;
+  private _detailedBuilt = false;
+  private _resolvedPorts: ResolvedDevicePort[] = [];
 
   constructor(instance: DeviceInstance, catalogItem: DeviceCatalogItem) {
     super();
-    this.instance = instance;
+    this._instance = instance;
     this.catalogItem = catalogItem;
     this.uHeight = instance.uHeight || catalogItem.u || 1;
     this.heightPx = this.uHeight * 32;
@@ -42,10 +58,38 @@ export class DeviceContainer extends Container {
 
     this.buildOverview();
     this.buildStandard();
-    this.buildDetailed();
+    // Lazy DETAILED build: do NOT eagerly build detailedView in constructor
 
     // Default to standard view
     this.setLOD(LODTier.STANDARD, true);
+  }
+
+  public get instance(): DeviceInstance {
+    return this._instance;
+  }
+
+  public get isDetailedBuilt(): boolean {
+    return this._detailedBuilt;
+  }
+
+  /**
+   * Returns the resolved parametric local coordinates for ports rendered in `detailedView`.
+   * Empty until `buildDetailed()` runs on first `LODTier.DETAILED` transition.
+   */
+  public getResolvedPorts(): readonly ResolvedDevicePort[] {
+    return this._resolvedPorts;
+  }
+
+  /**
+   * Synchronizes the backing DeviceInstance reference when a device is moved or updated
+   * without recreating the Pixi container.
+   */
+  public updateInstance(instance: DeviceInstance): void {
+    const faceChanged = this._instance.face !== instance.face;
+    this._instance = instance;
+    if (faceChanged) {
+      this.rebuildAllViews();
+    }
   }
 
   public setActiveFace(face: 'front' | 'rear'): void {
@@ -56,6 +100,19 @@ export class DeviceContainer extends Container {
 
   public setViewFace(face: 'front' | 'rear'): void {
     this.setActiveFace(face);
+  }
+
+  private clearDetailedView(): void {
+    for (let i = this.detailedView.children.length - 1; i >= 0; i--) {
+      const c = this.detailedView.children[i];
+      if (c) {
+        this.detailedView.removeChild(c);
+        // Preserve shared PortAtlas GraphicsContext instances
+        c.destroy({ children: true, context: false });
+      }
+    }
+    this._detailedBuilt = false;
+    this._resolvedPorts = [];
   }
 
   private rebuildAllViews(): void {
@@ -73,16 +130,11 @@ export class DeviceContainer extends Container {
         c.destroy({ children: true });
       }
     }
-    for (let i = this.detailedView.children.length - 1; i >= 0; i--) {
-      const c = this.detailedView.children[i];
-      if (c) {
-        this.detailedView.removeChild(c);
-        c.destroy({ children: true });
-      }
-    }
+    // Invalidate detailedView lazily; it will only rebuild immediately if currently at DETAILED LOD
+    this.clearDetailedView();
+
     this.buildOverview();
     this.buildStandard();
-    this.buildDetailed();
     this.setLOD(this.currentLOD ?? LODTier.STANDARD, true);
   }
 
@@ -103,6 +155,9 @@ export class DeviceContainer extends Container {
         this.detailedView.visible = false;
         break;
       case LODTier.DETAILED:
+        if (!this._detailedBuilt) {
+          this.buildDetailed();
+        }
         this.overviewView.visible = false;
         this.standardView.visible = true;
         this.detailedView.visible = true;
@@ -124,6 +179,12 @@ export class DeviceContainer extends Container {
     return this._isSelected;
   }
 
+  public override destroy(options?: DestroyOptions): void {
+    // Ensure port glyphs sharing PortAtlas contexts are detached safely before destroy(true)
+    this.clearDetailedView();
+    super.destroy(options);
+  }
+
   private buildOverview(): void {
     const g = new Graphics();
     // Solid category-colored silhouette bar
@@ -136,7 +197,7 @@ export class DeviceContainer extends Container {
 
   private buildStandard(): void {
     const g = new Graphics();
-    const isViewingRearOfFrontDevice = this.activeFace === 'rear' && this.instance.face === 'front';
+    const isViewingRearOfFrontDevice = this.activeFace === 'rear' && this._instance.face === 'front';
 
     if (isViewingRearOfFrontDevice) {
       // Rear metallic chassis facia with fan exhaust and PSU outlines
@@ -188,10 +249,10 @@ export class DeviceContainer extends Container {
     const isPatch = this.catalogItem.category === 'patch' || this.catalogItem.category === 'patch-panel';
 
     // Chassis body
-    const bodyColor = isSwitch ? 0x141d2a : (isPatch ? 0x17110c : 0x151c28);
+    const bodyColor = isSwitch ? 0x141d2a : isPatch ? 0x17110c : 0x151c28;
     g.roundRect(24, 0, 480, this.heightPx, 2)
       .fill({ color: bodyColor })
-      .stroke({ color: isSwitch ? 0x29384e : (isPatch ? 0xf97316 : 0x1e2634), width: 1 });
+      .stroke({ color: isSwitch ? 0x29384e : isPatch ? 0xf97316 : 0x1e2634, width: 1 });
 
     // Left and right mounting ears
     g.rect(0, 0, 24, this.heightPx).fill({ color: 0x1f293d });
@@ -238,77 +299,60 @@ export class DeviceContainer extends Container {
   }
 
   private buildDetailed(): void {
-    const g = new Graphics();
-    let ports = this.catalogItem.ports || [];
+    this.clearDetailedView();
+
+    let rawPorts: PortDefinition[] = this.catalogItem.ports || [];
+    let defaultFacing: 'front' | 'rear' = 'front';
 
     if (this.activeFace === 'rear') {
-      if (this.instance.face === 'front') {
-        ports = this.catalogItem.rearPorts || [];
+      if (this._instance.face === 'front') {
+        rawPorts = this.catalogItem.rearPorts || [];
+        defaultFacing = 'rear';
       } else {
-        ports = this.catalogItem.ports || [];
+        rawPorts = this.catalogItem.ports || [];
+        defaultFacing = 'front';
       }
-    } else {
-      if (this.instance.face === 'rear') {
-        ports = [];
-      }
+    } else if (this._instance.face === 'rear') {
+      rawPorts = [];
     }
 
-    // High-performance batched geometry grouping (Reduces WebGL draw calls by >90%)
-    const rj45Coords: { px: number; py: number }[] = [];
-    const sfpCoords: { px: number; py: number }[] = [];
-    const c13Coords: { px: number; py: number }[] = [];
-    const otherCoords: { px: number; py: number }[] = [];
+    if (rawPorts.length === 0) {
+      this._detailedBuilt = true;
+      return;
+    }
 
-    ports.forEach((port, idx) => {
-      let px: number;
-      let py: number;
-
-      if (port.xPct !== undefined && port.yPct !== undefined) {
-        px = 24 + port.xPct * 480;
-        py = port.yPct * this.heightPx;
-      } else {
-        px = 160 + (idx % 24) * 12;
-        py = 6 + Math.floor(idx / 24) * 14;
-      }
-
-      if (port.type === 'rj45') {
-        rj45Coords.push({ px, py });
-      } else if (port.type === 'sfp' || port.type === 'sfp+' || port.type === 'qsfp28') {
-        sfpCoords.push({ px, py });
-      } else if (port.type === 'c13' || port.type === 'c14') {
-        c13Coords.push({ px, py });
-      } else {
-        otherCoords.push({ px, py });
-      }
+    // Deterministic parametric [0, 1] layout eliminating hardcoded port position drift
+    const parametricPorts = assignParametricPortCoords(rawPorts, this.uHeight, {
+      preserveExisting: true,
+      category: this.catalogItem.category,
+      defaultFacing,
     });
 
-    if (rj45Coords.length > 0) {
-      rj45Coords.forEach(({ px, py }) => g.rect(px, py, 10, 10));
-      g.fill({ color: 0x0f172a }).stroke({ color: 0x38bdf8, width: 0.5 });
+    const resolved: ResolvedDevicePort[] = [];
 
-      rj45Coords.forEach(({ px, py }) => g.circle(px + 5, py + 2, 1));
-      g.fill({ color: 0x22c55e });
+    for (let i = 0; i < parametricPorts.length; i++) {
+      const port = parametricPorts[i]!;
+      const xPct = port.xPct ?? 0.5;
+      const yPct = port.yPct ?? 0.5;
+      const px = 24 + xPct * 480;
+      const py = yPct * this.heightPx;
+
+      const glyph = createPortGlyph(port.type, px, py, port.id);
+      this.detailedView.addChild(glyph);
+
+      resolved.push({
+        id: port.id,
+        name: port.name,
+        type: port.type,
+        xPct,
+        yPct,
+        x: px,
+        y: py,
+      });
     }
 
-    if (sfpCoords.length > 0) {
-      sfpCoords.forEach(({ px, py }) => g.rect(px, py, 10, 12));
-      g.fill({ color: 0x334155 }).stroke({ color: 0x94a3b8, width: 0.5 });
-
-      sfpCoords.forEach(({ px, py }) => g.circle(px + 5, py + 1, 1));
-      g.fill({ color: 0x38bdf8 });
-    }
-
-    if (c13Coords.length > 0) {
-      c13Coords.forEach(({ px, py }) => g.rect(px, py, 12, 10));
-      g.fill({ color: 0x1e293b }).stroke({ color: 0xf59e0b, width: 0.5 });
-    }
-
-    if (otherCoords.length > 0) {
-      otherCoords.forEach(({ px, py }) => g.rect(px, py, 10, 10));
-      g.fill({ color: 0x1e293b }).stroke({ color: 0x64748b, width: 0.5 });
-    }
-
-    this.detailedView.addChild(g);
+    this._resolvedPorts = resolved;
+    this._detailedBuilt = true;
   }
 
   private getCategoryColor(category?: string): number {

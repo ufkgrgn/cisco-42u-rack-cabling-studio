@@ -1,9 +1,12 @@
 // ============================================================================
 // RackContainer: 42U EIA-310-D Cabinet Twin with RenderGroup Isolation
+// Reuses DeviceContainer instances across moves and computes live power/BTU
+// overview telemetry via Phase 1's pure calculateRackPowerBudget engine.
 // ============================================================================
 
 import { Container, Graphics, Rectangle, Text } from 'pixi.js';
 import { RackModel, DeviceCatalogItem } from '../../core/types';
+import { calculateRackPowerBudget, RackPowerBudget } from '../../core/domain/powerBudget';
 import { DeviceContainer } from './DeviceContainer';
 import { LODTier } from './types';
 
@@ -26,6 +29,12 @@ export class RackContainer extends Container {
   public currentLOD = LODTier.STANDARD;
 
   private _rackName: string;
+  private _widthMm: number;
+  private _depthMm: number;
+  private _maxLoadKg: number;
+  private _lastDevices: RackModel['devices'];
+  private _lastCatalog: Map<string, DeviceCatalogItem> | undefined;
+  private _powerBudget: RackPowerBudget | null = null;
   private _headerTitle: Text | null = null;
 
   constructor(rack: RackModel) {
@@ -37,6 +46,10 @@ export class RackContainer extends Container {
 
     this.rackId = rack.id;
     this._rackName = rack.name;
+    this._widthMm = rack.widthMm ?? 600;
+    this._depthMm = rack.depthMm ?? 1000;
+    this._maxLoadKg = rack.maxLoadKg ?? 1000;
+    this._lastDevices = rack.devices ?? [];
     this.totalU = rack.totalU;
     this.rackHeight = this.totalU * 32 + 64;
     this.position.set(rack.positionX ?? 0, 0);
@@ -60,6 +73,10 @@ export class RackContainer extends Container {
     this.renderUSlots();
     this.renderOverviewBadge(rack);
     this.setLOD(LODTier.STANDARD);
+  }
+
+  public get powerBudget(): RackPowerBudget | null {
+    return this._powerBudget;
   }
 
   public setLOD(tier: LODTier): void {
@@ -92,16 +109,7 @@ export class RackContainer extends Container {
     this.renderRackFrame(this._rackName);
     this.renderEIAMountingRails();
     this.renderUSlots();
-    this.renderOverviewBadge({
-      id: this.rackId,
-      name: this._rackName,
-      totalU: this.totalU,
-      widthMm: 600,
-      depthMm: 1000,
-      maxLoadKg: 1000,
-      positionX: this.x,
-      devices: [],
-    });
+    this.renderOverviewBadge(this._buildRackSnapshot(), this._lastCatalog);
 
     // Re-align mounted device containers according to the new totalU
     for (const dev of this.deviceMap.values()) {
@@ -119,6 +127,7 @@ export class RackContainer extends Container {
     for (const dev of this.deviceMap.values()) {
       dev.setActiveFace(face);
     }
+    this.renderOverviewBadge(this._buildRackSnapshot(), this._lastCatalog);
   }
 
   public setViewFace(face: 'front' | 'rear'): void {
@@ -129,7 +138,11 @@ export class RackContainer extends Container {
     devices: RackModel['devices'],
     catalog: Map<string, DeviceCatalogItem>
   ): void {
-    const activeInstanceIds = new Set(devices.map((d) => d.instanceId));
+    const safeDevices = Array.isArray(devices) ? devices : [];
+    this._lastDevices = safeDevices;
+    this._lastCatalog = catalog;
+
+    const activeInstanceIds = new Set(safeDevices.map((d) => d.instanceId));
 
     // Remove deleted devices
     for (const [id, container] of this.deviceMap.entries()) {
@@ -140,8 +153,8 @@ export class RackContainer extends Container {
       }
     }
 
-    // Add or update devices
-    for (const d of devices) {
+    // Add or update devices (reusing existing DeviceContainers on instanceId match)
+    for (const d of safeDevices) {
       const catalogItem = catalog.get(d.catalogId) || {
         id: d.catalogId,
         name: d.catalogId,
@@ -157,6 +170,9 @@ export class RackContainer extends Container {
         devContainer.setActiveFace(this.activeFace);
         this.deviceMap.set(d.instanceId, devContainer);
         this.devicesContainer.addChild(devContainer);
+      } else {
+        // Keep instance reference fresh so moves/updates never leave stale startU/face
+        devContainer.updateInstance(d);
       }
 
       // Position device in EIA-310-D coordinates:
@@ -173,6 +189,8 @@ export class RackContainer extends Container {
         devContainer.setLOD(this.currentLOD);
       }
     }
+
+    this.renderOverviewBadge(this._buildRackSnapshot(), catalog);
   }
 
   public getSlotBounds(startU: number, uHeight: number): { x: number; y: number; width: number; height: number } {
@@ -182,6 +200,19 @@ export class RackContainer extends Container {
       y: this.y + 32 + (this.totalU - topUnit) * 32,
       width: 528,
       height: uHeight * 32,
+    };
+  }
+
+  private _buildRackSnapshot(): RackModel {
+    return {
+      id: this.rackId,
+      name: this._rackName,
+      totalU: this.totalU,
+      widthMm: this._widthMm,
+      depthMm: this._depthMm,
+      maxLoadKg: this._maxLoadKg,
+      positionX: this.x,
+      devices: this._lastDevices,
     };
   }
 
@@ -265,7 +296,7 @@ export class RackContainer extends Container {
     this.uSlotsContainer.addChildAt(g, 0);
   }
 
-  private renderOverviewBadge(rack: RackModel): void {
+  private renderOverviewBadge(rack: RackModel, catalog?: Map<string, DeviceCatalogItem>): void {
     for (let i = this.badgeContainer.children.length - 1; i >= 0; i--) {
       const child = this.badgeContainer.children[i];
       if (child) {
@@ -274,25 +305,61 @@ export class RackContainer extends Container {
       }
     }
 
+    const devices = Array.isArray(rack.devices) ? rack.devices : [];
+    const safeRack: RackModel = { ...rack, devices };
+    const budget = calculateRackPowerBudget(safeRack, catalog);
+    this._powerBudget = budget;
+
+    const borderColor =
+      budget.status === 'critical'
+        ? 0xef4444
+        : budget.status === 'warn'
+          ? 0xf59e0b
+          : 0x38bdf8;
+
+    const badgeHeight = 192;
+    const badgeWidth = 520;
+    const badgeX = (this.rackWidth - badgeWidth) / 2;
+    const badgeY = Math.max(0, this.rackHeight / 2 - badgeHeight / 2);
+
     const g = new Graphics();
-    g.roundRect(100, Math.max(0, this.rackHeight / 2 - 80), 434, 160, 8)
+    g.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8)
       .fill({ color: 0x0f172a, alpha: 0.95 })
-      .stroke({ color: 0x38bdf8, width: 2 });
+      .stroke({ color: borderColor, width: 2 });
 
     this.badgeContainer.addChild(g);
 
+    const powerLine =
+      devices.length > 0
+        ? budget.pduUtilizationPct !== null
+          ? `Power: ${Math.round(budget.totalWatts)}W (${budget.totalAmps.toFixed(1)}A) · PDU ${Math.round(budget.pduUtilizationPct)}%`
+          : `Power: ${Math.round(budget.totalWatts)}W (${budget.totalAmps.toFixed(1)}A)`
+        : 'Power: 0W (0.0A)';
+
+    const thermalLine =
+      devices.length > 0
+        ? `Heat: ${Math.round(budget.totalBtuPerHour)} BTU/h · Max: ${rack.maxLoadKg || 1000} kg`
+        : `Heat: 0 BTU/h · Max: ${rack.maxLoadKg || 1000} kg`;
+
     const text = new Text({
-      text: `${rack.name}\n${this.totalU}U Cabinet [${this.activeFace.toUpperCase()}]\nDevices: ${rack.devices?.length || 0}\nMax Load: ${rack.maxLoadKg || 1000} kg`,
+      text: [
+        rack.name,
+        `${this.totalU}U Cabinet [${this.activeFace.toUpperCase()}]`,
+        `Devices: ${devices.length}`,
+        powerLine,
+        thermalLine,
+      ].join('\n'),
       style: {
         fill: 0xffffff,
-        fontSize: 16,
+        fontSize: 15,
         fontFamily: 'monospace',
         fontWeight: 'bold',
         align: 'center',
         lineHeight: 28,
       },
     });
-    text.position.set(200, Math.max(0, this.rackHeight / 2 - 60));
+    text.anchor.set(0.5, 0.5);
+    text.position.set(this.rackWidth / 2, badgeY + badgeHeight / 2);
     this.badgeContainer.addChild(text);
   }
 }
