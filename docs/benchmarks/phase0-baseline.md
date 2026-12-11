@@ -148,3 +148,26 @@ For completeness, [`tests/performance.test.cjs`](../../tests/performance.test.cj
 # Custom scale / quick smoke check
 & "C:\Program Files\nodejs\node.exe" scripts/benchmark-core.mjs --scales=10,100 --iterations=10
 ```
+
+---
+
+## 8. Phase 1 Post-Merge Results (Before vs After)
+
+Measured uncontended on the merged Phase 0 + Phase 1 tree (`master @ 835ac94`, `2026-12-11T19:00:37Z`, Node `v26.15.0`, Intel i5-8300H, 100 racks / 3,000 devices / 5,000 cables / 2.30 MB JSON, 20 iterations + 3 warmup):
+
+| Operation (100 Racks / 3,000 Devices / 5,000 Cables) | Phase 0 Before (`p50 / p95`) | Phase 1 After (`p50 / p95`) | Speedup (`p50 / p95`) | Gold Target (`p50 / p95`) |
+| --- | ---: | ---: | ---: | :---: |
+| `useProjectStore.mutate()` | `30.42 / 58.64 ms` | **`0.105 / 0.514 ms`** | **290× / 114×** | `< 2 / < 5 ms` (PASS) |
+| `AddCableCommand` execute | `35.35 / 46.47 ms` | **`0.705 / 1.530 ms`** | **50.1× / 30.4×** | `< 2 / < 5 ms` (PASS) |
+| `AddCableCommand` undo | `47.81 / 84.53 ms` | **`0.684 / 1.766 ms`** | **69.9× / 47.9×** | `< 2 / < 5 ms` (PASS) |
+| `AddCableCommand` redo | `35.14 / 51.63 ms` | **`0.659 / 1.647 ms`** | **53.3× / 31.3×** | `< 2 / < 5 ms` (PASS) |
+| `MoveDeviceCommand` execute | `27.01 / 49.80 ms` | **`0.078 / 0.108 ms`** | **346× / 461×** | `< 2 / < 5 ms` (PASS) |
+| `MoveDeviceCommand` undo | `30.33 / 40.51 ms` | **`0.072 / 0.094 ms`** | **421× / 431×** | `< 2 / < 5 ms` (PASS) |
+| `MoveDeviceCommand` redo | `28.52 / 47.06 ms` | **`0.076 / 0.121 ms`** | **375× / 389×** | `< 2 / < 5 ms` (PASS) |
+| `useProjectStore.setProject()` (trust boundary) | `81.77 / 185.57 ms` | `71.92 / 90.83 ms` | 1.14× / 2.04× | Load-only boundary |
+| `migrateToV3()` (v1/v2 -> v3 + security guards) | `82.84 / 143.25 ms` | `141.30 / 180.07 ms` | 0.59× / 0.80× | Import-only boundary |
+| Structural sharing (`racks[1] === prev.racks[1]`) | `false` | **`true`** | Identity preserved | `true` (PASS) |
+
+> **Notes:**
+> - Every hot-path mutation and command execute/undo/redo clears the Gold Standard `< 2 ms` p50 and `< 5 ms` p95 targets by **2.8×–27.8×** on 100-rack / 5,000-cable topologies, while `src/` grew from 72 files (397.6 KB) to 80 files (661.3 KB) with `js/` and `index.html` completely untouched.
+> - `migrateToV3()` latency reflects the added Phase 0 security & integrity guards (`assertSafeProjectPayload`, UTF-8 32 MB limit, prototype-pollution/cycle/depth checks, and full v1 relational collections) executed strictly at import boundaries.
