@@ -7,6 +7,15 @@ import { PDU_DEVICES } from './data/pduDevices';
 import { PATCH_PANELS } from './data/patchPanels';
 import { TRANSCEIVERS } from './data/transceivers';
 import { CatalogSearchEngine } from './search/CatalogSearchEngine';
+import {
+  computeParametricPortGeometry,
+  type ParametricPort
+} from './faceplateLayout';
+import {
+  importNetBoxDeviceTypeYaml,
+  type NetBoxImportOptions,
+  type NetBoxImportResult
+} from './netboxImporter';
 
 export { TRANSCEIVERS };
 
@@ -125,6 +134,7 @@ export function syncCustomCatalog(customCatalog?: Record<string, DeviceCatalogIt
   for (const [key, item] of catalogRegistry.entries()) {
     if (item.isCustom) {
       catalogRegistry.delete(key);
+      catalogSearchEngine.removeCustomItem(key);
     }
   }
 
@@ -140,5 +150,69 @@ export function syncCustomCatalog(customCatalog?: Record<string, DeviceCatalogIt
       catalogSearchEngine.addCustomItem(customItem);
     }
   }
+}
+
+export interface GetParametricPortsOptions {
+  /** Which faceplate side to return: 'front', 'rear', or 'all' (default: 'all'). */
+  face?: 'front' | 'rear' | 'all';
+  /** Recompute coordinates parametrically even if the catalog item already stores xPct/yPct. */
+  forceRecalculate?: boolean;
+}
+
+/**
+ * Imports a NetBox devicetype-library YAML specification, registers it into the active
+ * catalog registry and search engine, and returns the structured import result.
+ */
+export function importNetBoxYaml(
+  yamlText: string,
+  options?: NetBoxImportOptions
+): NetBoxImportResult {
+  const result = importNetBoxDeviceTypeYaml(yamlText, { isCustom: true, ...options });
+  if (result.success && result.device) {
+    registerCustomDevice(result.device);
+    return {
+      ...result,
+      device: getCatalogItem(result.device.id) ?? result.device
+    };
+  }
+  return result;
+}
+
+/**
+ * Returns deterministic parametric port coordinates (normalized xPct/yPct and physical mm)
+ * for any catalog item (built-in, legacy alias, or custom/NetBox imported) without DOM measurement.
+ */
+export function getParametricPorts(
+  catalogId: string,
+  options: GetParametricPortsOptions = {}
+): ParametricPort[] {
+  const item = getCatalogItem(catalogId);
+  if (!item) return [];
+
+  const face = options.face ?? 'all';
+  const preserveExisting = !options.forceRecalculate;
+  const result: ParametricPort[] = [];
+
+  if (face === 'all' || face === 'front') {
+    result.push(
+      ...computeParametricPortGeometry(item.ports, item.u, {
+        preserveExisting,
+        category: item.category,
+        defaultFacing: 'front'
+      })
+    );
+  }
+
+  if (face === 'all' || face === 'rear') {
+    result.push(
+      ...computeParametricPortGeometry(item.rearPorts ?? [], item.u, {
+        preserveExisting,
+        category: item.category,
+        defaultFacing: 'rear'
+      })
+    );
+  }
+
+  return result;
 }
 

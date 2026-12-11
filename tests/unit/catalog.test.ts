@@ -5,6 +5,9 @@ import {
   getAllCatalogItems,
   registerCustomDevice,
   syncCustomCatalog,
+  importNetBoxYaml,
+  getParametricPorts,
+  catalogSearchEngine,
   CATALOG_ALIASES,
 } from '../../src/core/catalog/catalogRegistry';
 import { DeviceCatalogItem } from '../../src/core/types';
@@ -151,5 +154,79 @@ describe('Hardware Catalog Engine (F3.1)', () => {
     syncCustomCatalog([customList[0]!]);
     expect(getCatalogItem('cust-1')).toBeDefined();
     expect(getCatalogItem('cust-2')).toBeUndefined();
+  });
+
+  it('imports a NetBox YAML device into catalogRegistry and search index via importNetBoxYaml', () => {
+    const yaml = [
+      'manufacturer: Aruba',
+      'model: CX 6200F 24G 4SFP+',
+      'slug: aruba-cx-6200f-24g-4sfpp',
+      'u_height: 1',
+      'is_full_depth: false',
+      'weight: 4.3',
+      'weight_unit: kg',
+      'interfaces:',
+      ...Array.from({ length: 24 }, (_, i) => `  - name: 1/1/${i + 1}\n    type: 1000base-t\n    poe_mode: pse`),
+      ...Array.from({ length: 4 }, (_, i) => `  - name: 1/1/${25 + i}\n    type: 10gbase-x-sfpp`),
+      'power-ports:',
+      '  - name: PSU-1',
+      '    type: iec-60320-c14',
+      '    maximum_draw: 450',
+    ].join('\n');
+
+    const result = importNetBoxYaml(yaml);
+    expect(result.success).toBe(true);
+    expect(result.device?.id).toBe('aruba-cx-6200f-24g-4sfpp');
+
+    const registered = getCatalogItem('aruba-cx-6200f-24g-4sfpp');
+    expect(registered).toBeDefined();
+    expect(registered?.isCustom).toBe(true);
+    expect(registered?.ports.length).toBe(28);
+    expect(registered?.rearPorts?.length).toBe(1);
+
+    const searchHits = catalogSearchEngine.search('6200F');
+    expect(searchHits.some((item) => item.id === 'aruba-cx-6200f-24g-4sfpp')).toBe(true);
+
+    // Clearing custom catalog removes it from both registry and search index
+    syncCustomCatalog([]);
+    expect(getCatalogItem('aruba-cx-6200f-24g-4sfpp')).toBeUndefined();
+    expect(catalogSearchEngine.search('6200F').some((item) => item.id === 'aruba-cx-6200f-24g-4sfpp')).toBe(false);
+  });
+
+  it('computes parametric port coordinates via getParametricPorts for built-in, alias, and coordinate-less custom items', () => {
+    // Built-in device with front & rear ports
+    const allPorts = getParametricPorts('cisco-catalyst-9300-48p');
+    const frontOnly = getParametricPorts('cisco-catalyst-9300-48p', { face: 'front' });
+    const rearOnly = getParametricPorts('cisco-catalyst-9300-48p', { face: 'rear' });
+    expect(frontOnly.length).toBe(52);
+    expect(allPorts.length).toBe(frontOnly.length + rearOnly.length);
+    expect(allPorts.every((p) => p.xPct >= 0 && p.xPct <= 1 && p.yPct >= 0 && p.yPct <= 1)).toBe(true);
+    expect(allPorts.every((p) => p.widthMm > 0 && p.heightMm > 0)).toBe(true);
+
+    // Alias resolution
+    const aliasPorts = getParametricPorts('cisco-9300-48p', { face: 'front' });
+    expect(aliasPorts.length).toBe(52);
+
+    // Custom device registered WITHOUT xPct/yPct gets parametric coordinates automatically
+    registerCustomDevice({
+      id: 'custom-no-coords-switch',
+      name: 'Coordinate-Less 8P Switch',
+      manufacturer: 'Generic',
+      category: 'switch',
+      u: 1,
+      ports: Array.from({ length: 8 }, (_, i) => ({
+        id: `p_${i + 1}`,
+        name: `Port ${i + 1}`,
+        type: 'rj45',
+      })),
+    });
+
+    const generated = getParametricPorts('custom-no-coords-switch', { face: 'front' });
+    expect(generated.length).toBe(8);
+    expect(generated.every((p) => Number.isFinite(p.xPct) && p.xPct >= 0 && p.xPct <= 1)).toBe(true);
+    expect(generated.every((p) => Number.isFinite(p.yPct) && p.yPct >= 0 && p.yPct <= 1)).toBe(true);
+
+    // Unknown catalog ID returns empty array
+    expect(getParametricPorts('non-existent-device')).toEqual([]);
   });
 });
