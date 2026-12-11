@@ -286,6 +286,13 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(screen.getByTestId('power-status-badge')).toHaveTextContent('CRITICAL');
 
     // Depth overflow issue detected & clicking it selects device and emits camera:pan-to
+    const engToggle = screen.getByRole('button', { name: /rack engineering summary/i });
+    expect(engToggle).toHaveAttribute('aria-expanded', 'true');
+    const errorFilterBtn = screen.getByRole('button', { name: 'error' });
+    expect(errorFilterBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(errorFilterBtn);
+    expect(errorFilterBtn).toHaveAttribute('aria-pressed', 'true');
+
     const depthIssueBtn = screen.getByTestId('engineering-issue-DEPTH_OVERFLOW');
     expect(depthIssueBtn).toBeInTheDocument();
     fireEvent.click(depthIssueBtn);
@@ -360,9 +367,12 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(filteredRows).toHaveLength(1);
     expect(filteredRows[0]).toHaveAttribute('data-cable-id', 'cbl-4243');
 
-    // Clear search and test category pill filter
+    // Clear search and test category pill filter + aria-pressed
     fireEvent.change(searchInput, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fiber' }));
+    const fiberBtn = screen.getByRole('button', { name: 'Fiber' });
+    expect(fiberBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(fiberBtn);
+    expect(fiberBtn).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('cable-schedule-count')).toHaveTextContent('1000 / 5000');
 
     // Click first visible row selects cable & emits cable:select
@@ -374,6 +384,16 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(useSelectionStore.getState().selectedId).toBe(targetCableId);
     expect(onSelectCable).toHaveBeenCalledWith(targetCableId);
     expect(selectedEvents).toContain(targetCableId);
+
+    // Keyboard Enter on a row also selects it
+    const thirdRow = screen.getAllByTestId('cable-schedule-row')[2]!;
+    const thirdCableId = thirdRow.getAttribute('data-cable-id')!;
+    expect(thirdRow).toHaveAttribute('tabIndex', '0');
+    fireEvent.keyDown(thirdRow, { key: 'Enter' });
+    expect(useSelectionStore.getState().selectedId).toBe(thirdCableId);
+
+    // Re-select first row before testing delete stopPropagation
+    fireEvent.click(firstRow);
 
     // Delete button dispatches RemoveCableCommand without triggering row selection on another row
     const secondRow = screen.getAllByTestId('cable-schedule-row')[1]!;

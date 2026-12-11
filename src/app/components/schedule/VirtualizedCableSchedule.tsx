@@ -50,25 +50,6 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
       ? viewportHeight
       : measuredHeight ?? DEFAULT_VIEWPORT_HEIGHT;
 
-  useEffect(() => {
-    if (viewportHeight !== undefined) return;
-    const el = containerRef.current;
-    if (!el) return;
-
-    const updateHeight = () => {
-      if (el.clientHeight > 0) {
-        setMeasuredHeight(el.clientHeight);
-      }
-    };
-
-    updateHeight();
-    if (typeof ResizeObserver === 'undefined') return;
-
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [viewportHeight]);
-
   const indexes = useMemo(() => getProjectIndexes(project), [project]);
 
   const filteredCables = useMemo<readonly CableRun[]>(() => {
@@ -120,6 +101,27 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
   }, [categoryFilter, indexes.deviceById, indexes.rackById, project.cables, searchQuery]);
 
   const totalCount = filteredCables.length;
+  const hasVisibleContainer = totalCount > 0;
+
+  useEffect(() => {
+    if (viewportHeight !== undefined || !hasVisibleContainer) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      if (el.clientHeight > 0) {
+        setMeasuredHeight(el.clientHeight);
+      }
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [viewportHeight, hasVisibleContainer]);
+
   const totalHeight = totalCount * safeItemHeight;
   const maxScrollTop = Math.max(0, totalHeight - effectiveViewportHeight);
   const clampedScrollTop = Math.min(scrollTop, maxScrollTop);
@@ -207,6 +209,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
             <button
               key={cat.id}
               type="button"
+              aria-pressed={categoryFilter === cat.id}
               onClick={() => handleCategoryChange(cat.id)}
               className={`px-2 py-0.5 rounded text-[10px] font-medium border transition cursor-pointer ${
                 categoryFilter === cat.id
@@ -261,11 +264,18 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                   <div
                     key={cable.id}
                     role="listitem"
+                    tabIndex={0}
                     data-testid="cable-schedule-row"
                     data-cable-id={cable.id}
                     onClick={() => handleRowSelect(cable.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleRowSelect(cable.id);
+                      }
+                    }}
                     style={{ height: `${safeItemHeight}px` }}
-                    className={`px-3 py-2 border-b border-[#1e293b] flex items-center justify-between gap-2 cursor-pointer transition box-border ${
+                    className={`px-3 py-2 border-b border-[#1e293b] flex items-center justify-between gap-2 cursor-pointer transition box-border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
                       isSelected
                         ? 'bg-[#049fd9]/15 border-l-2 border-l-[#38bdf8]'
                         : 'hover:bg-[#161f30]'

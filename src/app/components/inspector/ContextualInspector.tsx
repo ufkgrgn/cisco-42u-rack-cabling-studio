@@ -910,6 +910,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
       <div className="p-3 space-y-3" data-testid="engineering-summary">
         <button
           type="button"
+          aria-expanded={isEngineeringOpen}
           onClick={() => setIsEngineeringOpen((prev) => !prev)}
           className="w-full flex items-center justify-between text-left cursor-pointer"
         >
@@ -996,6 +997,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                   <button
                     key={sev}
                     type="button"
+                    aria-pressed={severityFilter === sev}
                     onClick={() => setSeverityFilter(sev)}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium capitalize border transition cursor-pointer ${
                       severityFilter === sev
