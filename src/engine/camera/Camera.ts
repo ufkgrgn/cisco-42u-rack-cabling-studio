@@ -240,7 +240,35 @@ export class Camera {
     this._vy = vy;
   }
 
+  public smoothWheel = false;
+  private destination?: CameraState;
+
+  public wheelAt(x: number, y: number, factor: number): void {
+    if (!this.smoothWheel) return this.zoomAt(x,y,factor);
+    const next = calculatePointerZoom(this._state,x,y,(this.destination ?? this._state).zoom * factor,
+      this._options.minZoom,this._options.maxZoom);
+    if (![next.x,next.y,next.zoom].every(Number.isFinite)) return;
+    this._vx = this._vy = 0;
+    this.destination = next;
+  }
+
+  public stopMotion(): void {
+    this.destination = undefined;
+    this._vx = this._vy = 0;
+  }
+
   public update(dt: number): boolean {
+    const dest = this.destination;
+    if (dest) {
+      const t = 1 - Math.exp(-.42 * dt);
+      for (const k of ['zoom','x','y'] as const) this._state[k] += (dest[k]-this._state[k])*t;
+      if (Math.abs(dest.zoom-this._state.zoom)<.0001 && Math.hypot(dest.x-this._state.x,dest.y-this._state.y)<.1) {
+        this._state = dest;
+        this.destination = undefined;
+      }
+      this.applyTransform(true);
+      return true;
+    }
     if (Math.abs(this._vx) > 0.01 || Math.abs(this._vy) > 0.01) {
       this._state.x += this._vx * dt;
       this._state.y += this._vy * dt;
@@ -295,7 +323,8 @@ export class Camera {
     return getVisibleWorldBounds(this._state, this._viewportWidth, this._viewportHeight);
   }
 
-  public applyTransform(): void {
+  public applyTransform(animating = false): void {
+    if (!animating) this.destination = undefined;
     if (
       !Number.isFinite(this._state.x) ||
       !Number.isFinite(this._state.y) ||

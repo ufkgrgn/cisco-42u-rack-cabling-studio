@@ -1,3 +1,4 @@
+import { useSelectionStore } from '../../../core/state/selectionStore';
 import React, { useState } from 'react';
 import { DeviceCatalogItem } from '../../../core/types';
 import { useProjectStore } from '../../../core/state/projectStore';
@@ -132,6 +133,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
 
     const activeRack = project.racks.find((r) => r.id === project.activeRackId) || project.racks[0];
     if (activeRack) {
+      const face = useSelectionStore.getState().activeFace;
       const uHeight = finalDevice.u;
       let targetU: number | null = null;
 
@@ -139,7 +141,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
       for (let u = 1; u <= activeRack.totalU - uHeight + 1; u++) {
         const endU = u + uHeight - 1;
         const collision = activeRack.devices.some((d) => {
-          if (d.face !== 'front') return false;
+          if (d.face !== face) return false;
           const dEnd = d.startU + d.uHeight - 1;
           return Math.max(u, d.startU) <= Math.min(endU, dEnd);
         });
@@ -155,7 +157,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
             rackId: activeRack.id,
             catalogId: finalDevice.id,
             startU: targetU,
-            face: 'front'
+            face
           })
         );
       }

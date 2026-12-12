@@ -709,7 +709,8 @@ export function hitTestPackedCables(
   vertexCounts: IndexArray,
   worldX: number,
   worldY: number,
-  tolerancePx: number
+  tolerancePx: number,
+  accepts?: (index: number) => boolean
 ): CableHitResult | null {
   if (
     tree.size === 0 ||
@@ -738,6 +739,7 @@ export function hitTestPackedCables(
 
   for (let c = 0; c < candidates.length; c++) {
     const cableIndex = candidates[c]!;
+    if (accepts && !accepts(cableIndex)) continue;
     if (cableIndex < 0 || cableIndex >= offsetsLen || cableIndex >= countsLen) {
       continue;
     }

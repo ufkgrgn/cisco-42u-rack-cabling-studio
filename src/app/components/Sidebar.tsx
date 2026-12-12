@@ -50,13 +50,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleQuickMount = (catalogId: string, uHeight: number) => {
     if (!activeRack) return;
 
+    const face = useSelectionStore.getState().activeFace;
     const totalU = activeRack.totalU;
     let foundU: number | null = null;
 
     for (let u = 1; u <= totalU - uHeight + 1; u++) {
       const endU = u + uHeight - 1;
       const collision = activeRack.devices.some((d) => {
-        if (d.face !== 'front') return false;
+        if (d.face !== face) return false;
         const dEnd = d.startU + d.uHeight - 1;
         return Math.max(u, d.startU) <= Math.min(endU, dEnd);
       });
@@ -72,7 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           rackId: activeRack.id,
           catalogId,
           startU: foundU,
-          face: 'front',
+          face,
         })
       );
       if (result.success) {
@@ -80,7 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           .getState()
           .project.racks.find((r) => r.id === activeRack.id);
         const mounted = updatedRack?.devices.find(
-          (d) => d.catalogId === catalogId && d.startU === foundU && d.face === 'front'
+          (d) => d.catalogId === catalogId && d.startU === foundU && d.face === face
         );
         if (mounted) {
           useSelectionStore.getState().setActiveRack(activeRack.id);

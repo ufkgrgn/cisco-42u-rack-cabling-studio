@@ -1,3 +1,14 @@
+import { planPatch,stockLength,type PatchRequest } from '../../src/core/domain/smartPatch';
+import { EditCableCommand,SmartPatchCommand } from '../../src/core/history/commands/CablingCommands';
+import { getCommandContext } from '../../src/core/state/historyStore';
+import { routeDrop } from '../../src/engine/interaction/CableRouteDrag';
+import { cableAppearance } from '../../src/engine/scene/CableAppearance';
+import { sleevePose } from '../../src/engine/scene/CableSleeve';
+import { portPreview } from '../../src/engine/scene/PortPreview';
+import { DeviceContainer } from '../../src/engine/scene/DeviceContainer';
+import { catalogRegistry } from '../../src/core/catalog/catalogRegistry';
+import { GroupCommand } from '../../src/core/history/commands/GroupCommand';
+import { ViewHistory } from '../../src/engine/camera/ViewHistory';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PortInteractionController } from '../../src/engine/interaction/PortInteractionController';
 import { SceneGraph } from '../../src/engine/scene/SceneGraph';
@@ -201,6 +212,150 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
     bridge.clear();
   });
 
+  it('keeps all front and rear 48-port switch sockets at the routing coordinates across LOD changes',()=>{
+    const project=createTestProject();
+    const rack=project.racks[0]!;
+    const device=rack.devices[0]!;
+    device.catalogId='cisco-catalyst-9300-48p';
+    rack.devices=[device];
+    const item=catalogRegistry.get(device.catalogId)!;
+    const node=new DeviceContainer(device,item);
+    for (const face of ['front','rear','front'] as const) {
+      node.setActiveFace(face);
+      const world=buildWorldGeometryIndex([rack],catalogRegistry,face);
+      const rect=world.devicesById.get(device.instanceId)!;
+      const preview=portPreview(item,device,face,1);
+      expect(preview.layout.length).toBeGreaterThan(0);
+      expect(preview.layout.length).toBe(world.portsByKey.size);
+      node.setLOD(LODTier.DETAILED);
+      const detailed=node.getResolvedPorts();
+      node.setLOD(LODTier.STANDARD);
+      for (const p of detailed) {
+        const routed=world.portsByKey.get(makePortKey(device.instanceId,p.id))!;
+        expect(p.x).toBeCloseTo(routed.x-rect.x);
+        expect(p.y).toBeCloseTo(routed.y-rect.y);
+        expect(preview.context.containsPoint({x:p.x,y:p.y})).toBe(true);
+      }
+      expect(detailed.length).toBe(preview.layout.length);
+      node.setLOD(LODTier.OVERVIEW);
+      expect(portPreview(item,device,face,1).context).toBe(preview.context);
+    }
+    node.destroy({children:true});
+  });
+
+  it('distinguishes patch jacks from switch lamps and omits hidden endpoints',()=>{
+    const world=buildWorldGeometryIndex(createTestProject().racks,catalog,'front');
+    const cable:CableRun={id:'c12',name:'Core 12',category:'copper',routingStyle:'structured',color:'#008cee',
+      from:{rackId:'rack-1',deviceInstanceId:'sw-1',portId:'ge1',face:'front'},
+      to:{rackId:'rack-1',deviceInstanceId:'pp-1',portId:'p1',face:'front'}};
+    const info=cableAppearance(world,cable);
+    expect(info.caption).toBe('Core 12');
+    expect(info.start?.lampY).toBeDefined();
+    expect(info.end?.copper).toBe(true);
+    expect(info.end?.lampY).toBeUndefined();
+    cable.from.face='rear';
+    expect(cableAppearance(world,cable).end).toBeUndefined();
+    expect(cableAppearance(world,cable).start?.lampY).toBeUndefined();
+  });
+
+  it('fits a sleeve within a visible straight segment without covering plugs',()=>{
+    const data={vertices:new Float32Array([0,0,0,20,120,20,120,40]),
+      vertexOffsets:new Uint32Array([0]),vertexCounts:new Uint32Array([4]),
+      cableIds:['c12'],rackIds:['r'],colors:new Uint32Array([1]),categoryCodes:new Uint8Array([0]),
+      bounds:new Float32Array([0,0,120,40]),lengthMeters:new Float32Array([1])};
+    expect(sleevePose(data,0,30)).toEqual({x:60,y:20,angle:0});
+    expect(sleevePose(data,0,30,{minX:75,maxX:120,minY:0,maxY:40})?.x).toBe(90);
+    expect(sleevePose(data,0,30,{minX:100,maxX:120,minY:0,maxY:40})).toBeUndefined();
+    expect(sleevePose(data,0,120)).toBeUndefined();
+  });
+
+  it('previews fixed pairs, skips occupied ports and applies one undoable WAL batch',()=>{
+    const project=createTestProject([{
+      id:'CBL-001',category:'copper',color:'blue',routingStyle:'structured',
+      from:{rackId:'rack-1',deviceInstanceId:'pp-1',portId:'p2',face:'front'},
+      to:{rackId:'rack-1',deviceInstanceId:'sw-1',portId:'ge2',face:'front'}
+    }]);
+    loadProject(project);
+    const ctx={...getCommandContext(),catalogRegistry:catalog};
+    const request:PatchRequest={source:'pp-1',target:'sw-1',sourceStart:0,targetStart:0,
+      count:4,reverse:false,color:'#0088ff',media:'copper'};
+    const plan=planPatch(request,useProjectStore.getState().getIndexes(),catalog);
+    expect(plan[1]?.issue).toBe('Occupied');
+    const ready=plan.flatMap(r=>r.cable?[r.cable]:[]);
+    expect(ready.map(c=>[c.id,c.from.portId,c.to.portId])).toEqual([
+      ['CBL-002','p1','ge1'],['CBL-003','p3','ge3'],['CBL-004','p4','ge4']]);
+    const cmd=new SmartPatchCommand(request,ready);
+    const rev=useProjectStore.getState().revision;
+    expect(cmd.execute(ctx).walDeltas).toHaveLength(3);
+    expect(useProjectStore.getState().revision).toBe(rev+1);
+    expect(new SmartPatchCommand(request,ready).execute(ctx).success).toBe(false);
+    useSelectionStore.getState().selectGroup('cable',ready.map(c=>c.id));
+    expect(cmd.undo(ctx).success).toBe(true);
+    expect(useSelectionStore.getState().group).toBeNull();
+    expect(useProjectStore.getState().project.cables).toHaveLength(1);
+    const reverse=planPatch({...request,targetStart:3,reverse:true},useProjectStore.getState().getIndexes(),catalog);
+    expect(reverse[0]?.cable?.to.portId).toBe('ge4');
+    expect(reverse[3]?.cable?.to.portId).toBe('ge1');
+    expect(cmd.redo(ctx).success).toBe(true);
+    const update=new EditCableCommand('CBL-002',{ductSide:'right',purchaseLengthMeters:3});
+    expect(update.execute(ctx).walDeltas?.[0]?.action).toBe('CABLE_UPDATE');
+    expect(useProjectStore.getState().getIndexes().cableById.get('CBL-002')?.purchaseLengthMeters).toBe(3);
+    expect(update.undo(ctx).success).toBe(true);
+    expect(useProjectStore.getState().getIndexes().cableById.get('CBL-002')?.ductSide).toBeUndefined();
+  });
+
+  it('rounds up stock lengths without rounding away a real overrun',()=>{
+    expect([.3,.5,1.02,1.5,2.1,3.1,101,NaN].map(stockLength))
+      .toEqual([.5,.5,1.5,1.5,3,5,undefined,undefined]);
+  });
+
+  it('tracks views separately, ignores jitter and branches after navigating back',()=>{
+    const history=new ViewHistory();
+    const center={x:0,y:0,zoom:1,face:'front' as const};
+    history.push(center);
+    history.push({...center,x:.3});
+    expect(history.back).toBe(false);
+    history.push({...center,face:'rear'});
+    expect(history.step(-1)).toEqual(center);
+    history.push({...center,x:90});
+    expect(history.forward).toBe(false);
+    expect(history.step(-1)).toEqual(center);
+    expect(history.step(1)?.x).toBe(90);
+  });
+
+  it('moves adjacent devices in one update, checks collisions, and supports undo and redo',()=>{
+    const project=createTestProject();
+    project.racks[0]!.devices[1]!.startU=11;
+    project.racks[0]!.devices[2]!.startU=13;
+    loadProject(project);
+    const ids=['sw-1','pp-1'];
+    const history=useHistoryStore.getState();
+    const revision=useProjectStore.getState().revision;
+    const positions=()=>ids.map(id=>useProjectStore.getState().getIndexes().deviceById.get(id)?.startU);
+    expect(history.executeCommand(new GroupCommand('up',ids)).success).toBe(true);
+    expect(positions()).toEqual([11,12]);
+    expect(useProjectStore.getState().revision).toBe(revision+1);
+    expect(history.executeCommand(new GroupCommand('up',ids)).success).toBe(false);
+    expect(positions()).toEqual([11,12]);
+    expect(history.undo().success).toBe(true);
+    expect(positions()).toEqual([10,11]);
+    expect(history.redo().success).toBe(true);
+    expect(positions()).toEqual([11,12]);
+  });
+
+  it('toggles membership, replaces a group with a single selection and rolls back stale edits',()=>{
+    const selection=useSelectionStore.getState();
+    selection.toggleMember('device','sw-1');
+    selection.toggleMember('device','pp-1');
+    expect(useSelectionStore.getState().group).toEqual(['sw-1','pp-1']);
+    selection.select('device','pp-1');
+    expect(useSelectionStore.getState().group).toBeNull();
+    loadProject(createTestProject());
+    const before=useProjectStore.getState().project;
+    expect(bridge.dispatchCommand(new GroupCommand('remove',['sw-1','missing'])).success).toBe(false);
+    expect(useProjectStore.getState().project).toBe(before);
+  });
+
   describe('PortInteractionController', () => {
     it('reindexes a moved device across racks while retaining untouched port geometry', () => {
       const controller = new PortInteractionController({ bridge });
@@ -336,6 +491,9 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
       const midX = packed.vertices[midVertex * 2]!;
       const midY = packed.vertices[midVertex * 2 + 1]!;
 
+      controller.visibleCables = new Set();
+      expect(controller.handlePointerMove(midX,midY,1).hoveredCableId).toBeNull();
+      controller.visibleCables = undefined;
       const downRes = controller.handlePointerDown(midX, midY, 1.0);
       expect(downRes.action).toBe('cable-select');
       expect(downRes.cableId).toBe('cbl-select-me');
@@ -365,10 +523,18 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
 
       const click1 = controller.handlePointerDown(swGe1.x, swGe1.y, 1.0);
       expect(click1.action).toBe('pending');
+      const source = useSelectionStore.getState().selectedPort!;
+      expect(useSelectionStore.getState().selectedType).toBe('port');
+      expect(source.portId).toBe('ge1');
+      controller.clearHover();
+      expect(useSelectionStore.getState().selectedPort).toEqual(source);
       expect(controller.getPendingConnection()?.portId).toBe('ge1');
       expect(pendingEvents).toHaveLength(1);
       expect(pendingEvents[0]?.portId).toBe('ge1');
 
+      const preview = controller.handlePointerMove(ppP1.x,ppP1.y,1).hoveredPort!;
+      expect(controller.previewTarget(preview)?.valid).toBe(true);
+      expect(controller.getPendingConnection()?.portId).toBe('ge1');
       const click2 = controller.handlePointerDown(ppP1.x, ppP1.y, 1.0);
       expect(click2.action).toBe('connected');
       expect(click2.cableId).toBeTruthy();
@@ -381,11 +547,20 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
       expect(cablesAfterCopper[0]?.category).toBe('copper');
       expect(cablesAfterCopper[0]?.from.portId).toBe('ge1');
       expect(cablesAfterCopper[0]?.to.portId).toBe('p1');
+      expect(useSelectionStore.getState().selectedType).toBe('cable');
+      expect(useSelectionStore.getState().selectedPort).toBeNull();
+
+      const occupied = controller.handlePointerDown(swGe1.x,swGe1.y,1);
+      expect(occupied.action).toBe('port-select');
+      expect(controller.getPendingConnection()).toBeNull();
+      expect(useSelectionStore.getState().selectedPort?.portId).toBe('ge1');
 
       // --- 2. Valid Fiber Connection: sw-1:sfp1 -> odf-1:lc1 (or sw-2:sfp1) ---
       const swSfp1 = geometry.portsByKey.get(makePortKey('sw-1', 'sfp1'))!;
       const odfLc1 = geometry.portsByKey.get(makePortKey('odf-1', 'lc1'))!;
 
+      expect(controller.handlePointerDown(swSfp1.x,swSfp1.y,1,true,false).action).toBe('port-select');
+      expect(controller.getPendingConnection()).toBeNull();
       const click3 = controller.handlePointerDown(swSfp1.x, swSfp1.y, 1.0);
       expect(click3.action).toBe('pending');
 
@@ -428,6 +603,9 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
 
       expect(controller.handlePointerDown(copperPort.x, copperPort.y, 1.0).action).toBe('pending');
 
+      const preview = controller.handlePointerMove(fiberPort.x,fiberPort.y,1).hoveredPort!;
+      expect(controller.previewTarget(preview)?.valid).toBe(false);
+      expect(validationErrors).toHaveLength(0);
       const errRes = controller.handlePointerDown(fiberPort.x, fiberPort.y, 1.0);
       expect(errRes.action).toBe('validation-error');
       expect(errRes.errorCode).toBe('MEDIA_MISMATCH');
@@ -471,6 +649,45 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
 
       controller.dispose();
     });
+  });
+
+  it('separates front and rear cables even with identical port IDs and clips mixed runs at the duct', () => {
+    const project = createTestProject();
+    const items = createTestCatalog();
+    for (const id of ['test-switch-24','test-patch-24']) {
+      const item = items.get(id)!;
+      items.set(id,{...item,rearPorts:[{...item.ports[0]!,facing:'rear',xPct:.85,yPct:.5}]});
+    }
+    const front: CableRun = {
+      id:'front',category:'copper',routingStyle:'structured',color:'#2573eb',
+      from:{rackId:'rack-1',deviceInstanceId:'sw-1',portId:'ge1',face:'front'},
+      to:{rackId:'rack-1',deviceInstanceId:'pp-1',portId:'p1',face:'front'},
+    };
+    const rear: CableRun = {...front,id:'rear',from:{...front.from,face:'rear'},to:{...front.to,face:'rear'}};
+    const mixed: CableRun = {...front,id:'mixed',to:rear.to};
+    const controller = new PortInteractionController({bridge});
+    for (const face of ['front','rear','front'] as const) {
+      const geometry = controller.rebuildPortIndex(project.racks,items,face);
+      const packed = routeCablesPacked(buildCableRouteInput(geometry,[front,rear,mixed]));
+      expect(packed.cableIds).toEqual([face,'mixed']);
+      expect(packed.continuations?.has(1)).toBe(true);
+      const end = (packed.vertexOffsets[1]!+packed.vertexCounts[1]!-1)*2;
+      const rack = geometry.racksById.get('rack-1')!;
+      expect([rack.leftDuctX,rack.rightDuctX]).toContain(packed.vertices[end]);
+    }
+    controller.dispose();
+  });
+
+  it('does not pick rear sockets through a rear-mounted device occupying the same U', () => {
+    const project = createTestProject();
+    const rack = project.racks[0]!;
+    const item = catalog.get('test-switch-24')!;
+    const items = new Map(catalog);
+    items.set(item.id,{...item,rearPorts:[{id:'psu',name:'PSU',type:'c14',facing:'rear'}]});
+    rack.devices.push({...rack.devices[0]!,instanceId:'near',face:'rear'});
+    const geometry = buildWorldGeometryIndex([rack],items,'rear');
+    expect(geometry.portsByKey.has(makePortKey('sw-1','psu'))).toBe(false);
+    expect(geometry.portsByKey.has(makePortKey('near','ge1'))).toBe(true);
   });
 
   describe('SceneGraph + CableBatchRenderer Integration', () => {
@@ -760,6 +977,28 @@ describe('buildCableRouteInput — organizer-aware structured routing', () => {
     const input = buildCableRouteInput(geometry, project.cables);
     expect(input.cables[0]!.organizerYs).toEqual([orgY, orgY]);
     expect(input.cables[0]!.viaSideDuct).toBe(false);
+  });
+
+  it('spreads a shared guide into lanes while preserving endpoints and manual duct choice',()=>{
+    const p=createOrganizerProject();
+    const cable=p.cables[0]!;
+    p.cables.push({...cable,id:'next',from:{...cable.from,portId:'p2'},to:{...cable.to,portId:'ge2'}});
+    const geometry=buildWorldGeometryIndex(p.racks,catalog,'front');
+    const bundled=buildCableRouteInput(geometry,p.cables);
+    expect(bundled.cables[0]?.organizerYs).not.toEqual(bundled.cables[1]?.organizerYs);
+    const rack=geometry.racksById.get('rack-1')!;
+    const right=routeDrop(geometry,cable,rack.rightDuctX,rack.y+50)!;
+    expect(right.changes.ductSide).toBe('right');
+    const guide=geometry.devicesById.get('org-1')!;
+    const drop=routeDrop(geometry,cable,guide.x+100,guide.y+10)!;
+    expect(drop.changes.extensions?.studioOrganizer).toBe('org-1');
+    const input=buildCableRouteInput(geometry,[{...cable,...right.changes,...drop.changes}]);
+    const packed=routeCablesPacked(input);
+    expect(input.cables[0]?.viaSideDuct).toBe(true);
+    expect(packed.bounds[2]).toBeCloseTo(rack.rightDuctX);
+    const port=geometry.portsByKey.get(makePortKey(cable.from.deviceInstanceId,cable.from.portId))!;
+    expect(packed.vertices[0]).toBeCloseTo(port.x);
+    expect(packed.vertices[1]).toBeCloseTo(port.y);
   });
 
   it('sends D-ring organizer cables to the rack side channel', () => {

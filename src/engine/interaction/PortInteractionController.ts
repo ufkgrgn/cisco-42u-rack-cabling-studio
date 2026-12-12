@@ -22,12 +22,14 @@ import {
 import type { PackedCableGeometry } from '../cabling/types';
 import {
   findCatalogPort,
+  getEndpointPortKey,
   normalizeCatalogResolver,
   validatePortConnection,
   type PortEndpointContext,
 } from '../../core/domain/networkRules';
 import { AddCableCommand } from '../../core/history/commands/AddCableCommand';
 import { EngineBridge, engineBridge } from '../bridge/EngineBridge';
+import { getProjectIndexes } from '../../core/state/projectStore';
 import { useSelectionStore } from '../../core/state/selectionStore';
 import type {
   CableCategory,
@@ -63,7 +65,7 @@ export interface PointerMoveResult {
 }
 
 export interface PointerDownResult {
-  action: 'pending' | 'connected' | 'validation-error' | 'cable-select' | 'cleared' | 'none';
+  action: 'port-select' | 'pending' | 'connected' | 'validation-error' | 'cable-select' | 'cleared' | 'none';
   endpoint?: CableEndpoint;
   cableId?: string;
   errorReason?: string;
@@ -84,9 +86,6 @@ function defaultColorForCategory(category: CableCategory): string {
   }
 }
 
-function makeEndpointIdentityKey(ep: CableEndpoint): string {
-  return `${ep.rackId}:${ep.deviceInstanceId}:${ep.face}:${ep.portId}`;
-}
 
 interface RackPortIndex {
   readonly rack: RackModel;
@@ -295,7 +294,7 @@ export class PortInteractionController {
         portId: hitPort.portId,
         face: hitPort.face,
       };
-      const key = makeEndpointIdentityKey(endpoint);
+      const key = getEndpointPortKey(endpoint);
 
       // Clear cable hover if a cable was previously hovered
       if (this._hoveredCableId !== null) {
@@ -347,11 +346,28 @@ export class PortInteractionController {
    * - Cable hit -> selects cable in `useSelectionStore` and emits `'cable:select'`.
    * - Empty space -> clears active `pendingConnection` if present.
    */
+  public visibleCables?: ReadonlySet<string>;
+
+  public connectedColor(ep: CableEndpoint) {
+    const key = getEndpointPortKey(ep);
+    return getProjectIndexes(this._bridge.getProjectState().project).cablesByDeviceId.get(ep.deviceInstanceId)
+      ?.find(c=>getEndpointPortKey(c.from) === key || getEndpointPortKey(c.to) === key)?.color;
+  }
+
+  public previewTarget(to: CableEndpoint) {
+    const from = this._pendingConnection;
+    if (!from || getEndpointPortKey(from) === getEndpointPortKey(to)) return;
+    const index = getProjectIndexes(this._bridge.getProjectState().project).cablesByDeviceId;
+    const existingCables = [...new Set([...(index.get(from.deviceInstanceId) ?? []), ...(index.get(to.deviceInstanceId) ?? [])])];
+    return validatePortConnection({from:this._buildEndpointContext(from), to:this._buildEndpointContext(to), existingCables},
+      {strictMode:this._strictValidation});
+  }
+
   public hasPortAt(worldX: number, worldY: number, zoom: number): boolean {
     return this._hitTestPort(worldX, worldY, zoom) !== null;
   }
 
-  public handlePointerDown(worldX: number, worldY: number, zoom: number, pickPorts = true): PointerDownResult {
+  public handlePointerDown(worldX: number, worldY: number, zoom: number, pickPorts = true, connect = true): PointerDownResult {
     if (this._disposed || !Number.isFinite(worldX) || !Number.isFinite(worldY)) {
       return { action: 'none' };
     }
@@ -370,11 +386,22 @@ export class PortInteractionController {
 
       // First click: begin pending connection
       if (!this._pendingConnection) {
+        const selection = useSelectionStore.getState();
+        selection.selectPort(clickedEndpoint);
+        const project = this._bridge.getProjectState().project;
+        const key = getEndpointPortKey(clickedEndpoint);
+        const occupied = getProjectIndexes(project).cablesByDeviceId.get(hitPort.instanceId)?.some(c =>
+          getEndpointPortKey(c.from) === key || getEndpointPortKey(c.to) === key);
+        if (!connect || occupied) return { action:'port-select', endpoint:clickedEndpoint };
         this._pendingConnection = clickedEndpoint;
         useSelectionStore.getState().startConnection(clickedEndpoint);
         this._bridge.emit('cabling:pending', { from: clickedEndpoint });
         this._callbacks.onDirty?.();
         return { action: 'pending', endpoint: clickedEndpoint };
+      }
+
+      if (getEndpointPortKey(this._pendingConnection) === getEndpointPortKey(clickedEndpoint)) {
+        return { action:'pending', endpoint:clickedEndpoint };
       }
 
       // Second click: validate and dispatch AddCableCommand
@@ -443,10 +470,8 @@ export class PortInteractionController {
       }
 
       // Connection succeeded — clear pending state cleanly
-      this._pendingConnection = null;
-      useSelectionStore.getState().cancelConnection();
-      this._bridge.emit('cabling:pending', { from: null });
-
+      this.cancelPending();
+      useSelectionStore.getState().select('cable', cableId);
       this._selectedCableId = cableId;
       this._callbacks.onCableHighlightChange?.(this._hoveredCableId, cableId);
       this._callbacks.onDirty?.();
@@ -461,6 +486,7 @@ export class PortInteractionController {
     // 2. Cable hit-testing
     const hitCableId = this._hitTestCable(worldX, worldY, zoom);
     if (hitCableId) {
+      this.cancelPending();
       this._selectedCableId = hitCableId;
       useSelectionStore.getState().select('cable', hitCableId);
       this._bridge.emit('cable:select', { cableId: hitCableId });
@@ -472,6 +498,7 @@ export class PortInteractionController {
     // 3. Empty space click clears any active pending connection
     if (this._pendingConnection !== null) {
       this.cancelPending();
+      useSelectionStore.getState().clearSelection();
       return { action: 'cleared' };
     }
 
@@ -546,7 +573,7 @@ export class PortInteractionController {
   private _hitTestPort(worldX: number, worldY: number, zoom: number): PortWorldPosition | null {
     if (this._portRackTree.size === 0) return null;
     const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-    const pad = Math.min(12, Math.max(1, this._portHitPaddingScreenPx / safeZoom));
+    const pad = Math.min(12, Math.max(1, (this._pendingConnection ? 10 : this._portHitPaddingScreenPx) / safeZoom));
 
     const racks = this._portRackTree.queryPoint(worldX, worldY, pad);
     const candidates = racks.flatMap((tree) => tree.queryPoint(worldX, worldY, pad));
@@ -582,7 +609,8 @@ export class PortInteractionController {
       packed.vertexCounts,
       worldX,
       worldY,
-      toleranceWorldPx
+      toleranceWorldPx,
+      this.visibleCables ? i => this.visibleCables!.has(packed.cableIds[i]!) : undefined
     );
 
     if (!hit) return null;

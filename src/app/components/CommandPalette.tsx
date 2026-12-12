@@ -72,17 +72,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [currentFace, setCurrentFace] = useState<'front' | 'rear'>('front');
+  const currentFace = useSelectionStore(s => s.activeFace);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const unsub = engineBridge.on('view:toggle-face', ({ face }) => {
-      setCurrentFace(face);
-    });
-    return unsub;
-  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -156,7 +150,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         keywords: 'toggle front rear face view flip',
         execute: () => {
           const activeRackId = useProjectStore.getState().project.activeRackId;
-          setCurrentFace(nextFace);
           engineBridge.emit('view:toggle-face', { rackId: activeRackId, face: nextFace });
           onSwitchFace?.(nextFace);
         },
@@ -259,6 +252,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           execute: () => {
             useProjectStore.getState().setActiveRack(rack.id);
             useSelectionStore.getState().setActiveRack(rack.id);
+            engineBridge.emit('view:toggle-face', {face:dev.face});
             useSelectionStore.getState().select('device', dev.instanceId);
             const devRect = computeDeviceWorldRect(rackRect, dev);
             engineBridge.emit('camera:pan-to', {

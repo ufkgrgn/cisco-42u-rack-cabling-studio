@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Layers, Cable, ChartNoAxesCombined, LayoutGrid,
@@ -53,27 +53,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
   const { executeCommand } = useHistoryStore();
 
-  const [activeFace, setActiveFace] = useState<'front' | 'rear'>('front');
+  const activeFace = useSelectionStore(s => s.activeFace);
   const [customU, setCustomU] = useState<string>('');
   const [resizeWarning, setResizeWarning] = useState<string | null>(null);
 
   const activeRack = project.racks.find((r) => r.id === project.activeRackId) || project.racks[0];
 
-  useEffect(() => {
-    const unsubscribeFace = engineBridge.on('view:toggle-face', ({ face }) => {
-      setActiveFace(face);
-    });
-    const unsubscribeReady = engineBridge.on('engine:ready', () => {
-      if (activeFace === 'rear') engineBridge.emit('view:toggle-face', { face: activeFace });
-    });
-    return () => {
-      unsubscribeFace();
-      unsubscribeReady();
-    };
-  }, [activeFace]);
-
   const handleFaceToggle = (face: 'front' | 'rear') => {
-    setActiveFace(face);
+    if (face === activeFace) return;
     engineBridge.emit('view:toggle-face', { face });
   };
 

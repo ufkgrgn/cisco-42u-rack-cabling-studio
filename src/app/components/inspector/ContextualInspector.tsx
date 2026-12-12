@@ -1,3 +1,5 @@
+import { RouteControls } from './RouteControls';
+import { EditCableCommand } from '../../../core/history/commands/CablingCommands';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Activity,
@@ -118,17 +120,16 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   onClose,
 }) => {
 
+  const automatic = trace.hops.some(hop => hop.type === 'cable' && indexes.cableById.get(hop.cableId)?.lengthMeters == null);
   const formatEndpoint = (ep: CableEndpoint): string => {
-    const dev = indexes.deviceById.get(ep.deviceInstanceId);
-    const cat = dev ? resolveCatalog(dev.catalogId) : undefined;
-    const label = resolveDeviceDisplayName(ep.deviceInstanceId, dev, cat);
-    return `${label} (${ep.face}:${ep.portId})`;
+    const {model,port} = endpointTitle(ep,indexes);
+    return [model,port,ep.face === 'rear' ? 'Rear' : ''].filter(Boolean).join(' · ');
   };
 
   return (
     <div
       data-testid="circuit-trace-result"
-      className="rounded-md border border-[#2a3952] bg-[var(--bg-inset)] p-2.5 space-y-2 text-xs"
+      className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5 space-y-2 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -156,7 +157,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
         <span>Hops: {trace.hops.length}</span>
-        <span>Length: {trace.totalLengthMeters}m</span>
+        <span>Length: {automatic ? 'Auto' : trace.totalLengthMeters + 'm'}</span>
         {trace.isInterRack && (
           <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
             Inter-Rack
@@ -175,15 +176,14 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
                   className="rounded bg-[var(--bg-inset)] border border-[var(--border-color)] px-2 py-1.5 space-y-0.5"
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-mono font-semibold text-sky-300">
-                      #{idx + 1} Cable {hop.cableId}
+                    <span className="font-semibold text-[var(--accent)] break-all">
+                      #{idx + 1} · {hop.cableId}
                     </span>
-                    <span className="text-[var(--text-muted)] font-mono">{hop.lengthMeters}m</span>
+                    <span className="text-[var(--text-muted)] shrink-0">{indexes.cableById.get(hop.cableId)?.lengthMeters == null ? 'Auto' : hop.lengthMeters + 'm'}</span>
                   </div>
-                  <div className="flex items-center gap-1 text-[var(--text-primary)] flex-wrap">
-                    <span className="truncate">{formatEndpoint(hop.from)}</span>
-                    <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
-                    <span className="truncate">{formatEndpoint(hop.to)}</span>
+                  <div className="trace-leg" style={{borderColor:indexes.cableById.get(hop.cableId)?.color}}>
+                    <span>{formatEndpoint(hop.from)}</span>
+                    <span>{formatEndpoint(hop.to)}</span>
                   </div>
                 </li>
               );
@@ -220,15 +220,14 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
       )}
 
       {trace.terminals.length > 0 && (
-        <div className="text-xs text-[var(--text-muted)] space-y-0.5 pt-1 border-t border-[#1e293b]">
-          <div className="font-semibold text-[var(--text-muted)]">Terminals</div>
+        <details className="text-xs text-[var(--text-muted)] space-y-1">
+          <summary className="font-medium cursor-pointer">Terminals ({trace.terminals.length})</summary>
           {trace.terminals.map((term, idx) => (
-            <div key={`${term.deviceInstanceId}-${term.endpoint.portId}-${idx}`} className="truncate">
-              {term.deviceLabel || term.deviceInstanceId} · {term.endpoint.face}:{term.endpoint.portId}{' '}
-              <span className="text-[var(--text-muted)]">({term.isActiveDevice ? 'Active' : 'Passive'})</span>
+            <div key={`${term.deviceInstanceId}-${term.endpoint.portId}-${idx}`} className="break-words">
+              {formatEndpoint(term.endpoint)} · {term.isActiveDevice ? 'Active' : 'Passive'}
             </div>
           ))}
-        </div>
+        </details>
       )}
 
       {trace.stops.length > 0 && (
@@ -236,9 +235,11 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
           {trace.stops.map((stop, idx) => (
             <div
               key={`${stop.code}-${idx}`}
-              className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1"
+              title={stop.message} className="text-xs text-[var(--status-warn)] leading-relaxed break-words"
             >
-              <span className="font-mono font-semibold">{stop.code}:</span> {stop.message}
+              {stop.code === 'NO_PASSTHROUGH_MAPPING' && stop.endpoint
+                ? formatEndpoint(stop.endpoint) + ' has no pass-through mapping.'
+                : stop.message}
             </div>
           ))}
         </div>
@@ -248,29 +249,58 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
 };
 
 function RackCapacity({rack}: {rack: import('../../../core/types').RackModel}) {
+  const face = useSelectionStore(s => s.activeFace);
   const occupied = new Set<number>();
   for (const device of rack.devices) {
-    if (device.face !== 'front') continue;
+    if (device.face !== face) continue;
     for (let u = 0; u < device.uHeight; u++) occupied.add(device.startU + u);
   }
   return <>
-    <div className="capacity-track" aria-label="Front rack occupancy">
+    <div className="capacity-track" aria-label={face === 'rear' ? 'Rear rack occupancy' : 'Front rack occupancy'}>
       {Array.from({length: rack.totalU}, (_, i) => <i key={i} data-filled={occupied.has(i + 1)} />)}
     </div>
     <div className="flex justify-between text-xs">
-      <span>Front · {occupied.size} / {rack.totalU}U</span>
+      <span>{face === 'rear' ? 'Rear' : 'Front'} · {occupied.size} / {rack.totalU}U</span>
       <span style={{ color: 'var(--status-ok)' }}>{rack.totalU - occupied.size}U free</span>
     </div>
   </>;
 }
 
-export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false }) => {
+export function ContextualInspector(props: ContextualInspectorProps) {
+  const group=useSelectionStore(s=>s.group);
+  if (!group) return <SingleInspector {...props}/>;
+  return <GroupInspector ids={group}/>;
+}
+
+function GroupInspector({ids}:{ids:readonly string[]}) {
+  const type=useSelectionStore(s=>s.selectedType)==='device'?'device':'cable';
+  const index=useProjectStore(s=>s.getIndexes());
+  return <div className="group-inspector">
+    <strong>{ids.length} {type}s selected</strong>
+    <p>Shift + click to add or remove. Select a row to inspect it.</p>
+    {ids.map(id=>{
+      const d=index.deviceById.get(id);
+      const cable=index.cableById.get(id);
+      return <button key={id} onClick={()=>useSelectionStore.getState().select(type,id)}>
+        {type==='device' && d ? 'U'+d.startU+' · '+(d.customLabel || d.catalogId) : cable?.id ?? id}
+      </button>;
+    })}
+  </div>;
+}
+
+const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false }) => {
   const project = useProjectStore((s) => s.project);
   const mutateProject = useProjectStore((s) => s.mutate);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
 
+  const activeFace = useSelectionStore(s => s.activeFace);
+  const selectedPort = useSelectionStore(s => s.selectedPort);
   const selectedType = useSelectionStore((s) => s.selectedType);
   const selectedId = useSelectionStore((s) => s.selectedId);
+  const inspector = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (inspector.current) inspector.current.scrollTop = 0;
+  }, [selectedType, selectedId]);
   const selectionActiveRackId = useSelectionStore((s) => s.activeRackId);
   const selectEntity = useSelectionStore((s) => s.select);
   const setActiveRackInSelection = useSelectionStore((s) => s.setActiveRack);
@@ -346,7 +376,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
 
     const appendPorts = (ports: readonly PortDefinition[], defaultFace: 'front' | 'rear') => {
       for (const port of ports) {
-        const face = port.facing ?? defaultFace;
+        const face = selectedDevice.face === 'rear' ? (defaultFace === 'front' ? 'rear' : 'front') : port.facing ?? defaultFace;
         const key = `${face}:${port.id}`;
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
@@ -359,13 +389,13 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
     };
 
     if (selectedDeviceCatalog) {
-      appendPorts(selectedDeviceCatalog.ports ?? [], 'front');
-      appendPorts(selectedDeviceCatalog.rearPorts ?? [], 'rear');
+      if (selectedDevice.face === activeFace) appendPorts(selectedDeviceCatalog.ports ?? [], 'front');
+      else appendPorts(selectedDeviceCatalog.rearPorts ?? [], 'rear');
     }
 
     // Ensure ports referenced by attached cables appear even if catalog item is unknown
     for (const [key, list] of cablesByPortKey.entries()) {
-      if (seenKeys.has(key)) continue;
+      if (!key.startsWith(activeFace + ':') || seenKeys.has(key)) continue;
       seenKeys.add(key);
       const colonIdx = key.indexOf(':');
       const face = (key.slice(0, colonIdx) === 'rear' ? 'rear' : 'front') as 'front' | 'rear';
@@ -383,7 +413,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
     }
 
     return entries;
-  }, [indexes.cablesByDeviceId, selectedDevice, selectedDeviceCatalog]);
+  }, [indexes.cablesByDeviceId, selectedDevice, selectedDeviceCatalog, activeFace]);
 
   const activePortTrace = useMemo(() => {
     if (!selectedDevice || !tracedEndpoint || tracedEndpoint.deviceId !== selectedDevice.instanceId) {
@@ -394,6 +424,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
       result: traceCircuitFromPort(project, tracedEndpoint.endpoint, resolveCatalog),
     };
   }, [project, resolveCatalog, selectedDevice, tracedEndpoint]);
+
+  const portTrace = useMemo(() => selectedPort
+    ? traceCircuitFromPort(project,selectedPort,resolveCatalog) : null, [selectedPort,project,resolveCatalog]);
+  const portTitle = selectedPort && endpointTitle(selectedPort,indexes);
 
   const selectedCable = useMemo(() => {
     if (selectedType !== 'cable' || !selectedId) return undefined;
@@ -414,6 +448,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
     return runEngineeringChecks(project, resolveCatalog);
   }, [project, resolveCatalog]);
 
+  const issueCounts = {
+    all: engineeringChecks.summary.total, error: engineeringChecks.summary.errors,
+    warning: engineeringChecks.summary.warnings, info: engineeringChecks.summary.infos,
+  };
   const filteredIssues = useMemo(() => {
     const base =
       severityFilter === 'all'
@@ -451,21 +489,8 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
     [mutateProject]
   );
 
-  const updateCableProperties = useCallback(
-    (cableId: string, updates: { color?: string; routingStyle?: CableRoutingStyle }) => {
-      mutateProject((draft) => {
-        const target = draft.cables.find((c) => c.id === cableId);
-        if (!target) return;
-        if (updates.color !== undefined) {
-          target.color = updates.color;
-        }
-        if (updates.routingStyle !== undefined) {
-          target.routingStyle = updates.routingStyle;
-        }
-      });
-    },
-    [mutateProject]
-  );
+  const updateCableProperties = (id:string, changes:{color?:string;routingStyle?:CableRoutingStyle}) =>
+    executeCommand(new EditCableCommand(id,changes));
 
   const panToDevice = useCallback(
     (rackId: string, deviceId: string) => {
@@ -570,12 +595,35 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
 
   return (
     <div
+      ref={inspector}
       data-testid="contextual-inspector"
       className={`flex flex-col h-full overflow-y-auto bg-[var(--bg-surface,#111827)] text-[var(--text-primary,#f3f4f6)] text-xs select-none ${className}`}
     >
       {/* Selected Entity Section */}
       <div className="p-3 space-y-3 border-b border-[var(--border-color,#374151)]">
-        {selectedDevice ? (
+        {selectedPort && portTitle && portTrace ? (
+          <section key={selectedId} data-testid="port-inspector" className="space-y-3">
+            <div className="flex items-center justify-between text-[var(--accent)]">
+              <strong className="uppercase tracking-wider">Port · {selectedPort.face}</strong>
+              <button type="button" onClick={() => selectEntity('device',selectedPort.deviceInstanceId)}
+                className="rounded border border-[var(--border-color)] px-2 py-1">Device ↗</button>
+            </div>
+            <div className="space-y-1 break-words">
+              <div className="text-sm font-medium">{portTitle.model}</div>
+              <div className="text-xl font-semibold text-[var(--accent)]">{portTitle.port}</div>
+            </div>
+            <div className="text-[var(--text-muted)]">{indexes.rackById.get(selectedPort.rackId)?.name}</div>
+            {portTrace.cableIds.length ? portTrace.cableIds.map(id =>
+              <button key={id} type="button" onClick={() => selectEntity('cable',id)}
+                className="flex items-center gap-2 w-full px-3 py-2 rounded-md bg-[var(--bg-elevated)] hover:text-[var(--accent)] cursor-pointer">
+                <span className="w-5 h-1.5 rounded-full shrink-0" style={{background:indexes.cableById.get(id)?.color}}/>
+                <span className="truncate">{id}</span><ChevronRight className="ml-auto" size={14}/>
+              </button>
+            ) : <span className="inline-block text-emerald-400">Free</span>}
+            {portTrace.cableIds.length > 0 && <CircuitTracePanel title="Port trace" trace={portTrace} indexes={indexes}
+              resolveCatalog={resolveCatalog} onClose={() => useSelectionStore.getState().clearSelection()} />}
+          </section>
+        ) : selectedDevice ? (
           <div data-testid="device-inspector" className="space-y-3">
             {/* Device Header */}
             <div className="flex items-start justify-between gap-2">
@@ -612,7 +660,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Face</div>
+                <div className="text-xs text-[var(--text-muted)]">Mount face</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)] capitalize">
                   {selectedDevice.face}
                 </div>
@@ -733,7 +781,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
               </div>
               {selectedDevicePorts.length === 0 ? (
                 <div className="text-xs text-[var(--text-muted)] italic p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)]">
-                  No ports defined for this device.
+                  No ports defined on this face.
                 </div>
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-1 pr-0.5">
@@ -835,6 +883,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                 </button>;
               })}
             </div>
+            <RouteControls cable={selectedCable}/>
             {/* Cable Properties */}
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
@@ -842,7 +891,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                 <div className="font-semibold text-[var(--text-primary)] capitalize">{selectedCable.category}</div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Length</div>
+                <div className="text-xs text-[var(--text-muted)]">Cable length</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedCable.lengthMeters !== undefined ? `${selectedCable.lengthMeters} m` : 'Auto'}
                 </div>
@@ -1011,12 +1060,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             <div data-testid="engineering-checks-panel" className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
-                  Engineering Checks ({engineeringChecks.summary.total})
+                  Engineering Checks
                 </span>
                 <div className="flex items-center gap-1 text-xs font-mono">
-                  <span className="text-rose-400">{engineeringChecks.summary.errors}E</span>
-                  <span className="text-amber-400">{engineeringChecks.summary.warnings}W</span>
-                  <span className="text-sky-400">{engineeringChecks.summary.infos}I</span>
+                  <span className="text-[var(--text-muted)]">{issueCounts.all} total</span>
                 </div>
               </div>
 
@@ -1028,13 +1075,14 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                     type="button"
                     aria-pressed={severityFilter === sev}
                     onClick={() => setSeverityFilter(sev)}
-                    className={`px-2 py-0.5 rounded text-xs font-medium capitalize border transition cursor-pointer ${
+                    aria-label={sev}
+                    className={`px-1.5 py-0.5 rounded text-xs font-medium capitalize border transition cursor-pointer ${
                       severityFilter === sev
                         ? 'bg-[var(--accent)]/20 text-[var(--accent)] border-[#38bdf8]/50'
                         : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {sev}
+                    {sev} {issueCounts[sev]}
                   </button>
                 ))}
               </div>
@@ -1055,10 +1103,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                           : Info;
                     const colorClass =
                       issue.severity === 'error'
-                        ? 'border-rose-500/35 bg-rose-500/10 text-[var(--status-danger)]'
+                        ? 'border-[var(--border-color)] bg-[var(--bg-inset)] text-[var(--status-danger)]'
                         : issue.severity === 'warning'
-                          ? 'border-amber-500/35 bg-amber-500/10 text-[var(--status-warn)]'
-                          : 'border-sky-500/35 bg-sky-500/10 text-[var(--accent)]';
+                          ? 'border-[var(--border-color)] bg-[var(--bg-inset)] text-[var(--status-warn)]'
+                          : 'border-[var(--border-color)] bg-[var(--bg-inset)] text-[var(--accent)]';
                     const iconColor =
                       issue.severity === 'error'
                         ? 'text-rose-400'
@@ -1078,9 +1126,9 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center justify-between gap-1 text-xs">
                             <span className="font-semibold break-words capitalize">{issue.code.toLowerCase().replaceAll('_',' ')}</span>
-                            <span className="uppercase opacity-75 shrink-0">{issue.severity}</span>
+                            <span className="sr-only">{issue.severity}</span>
                           </div>
-                          <div className="text-xs leading-snug break-words">{issue.message}</div>
+                          <div className="text-xs leading-relaxed text-[var(--text-muted)] break-words">{issue.message}</div>
                         </div>
                       </button>
                     );

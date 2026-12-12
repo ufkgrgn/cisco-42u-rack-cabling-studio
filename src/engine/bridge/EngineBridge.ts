@@ -5,6 +5,7 @@ import { useSelectionStore, SelectionState, SelectionType } from '../../core/sta
 import { RackModel, CableRun, CableEndpoint } from '../../core/types';
 
 export interface EngineBridgeEventMap {
+  'routes:change': undefined;
   // Engine -> App events
   'engine:ready': { renderer: 'webgpu' | 'webgl'; fps: number };
   'engine:error': { message: string; fatal: boolean };
@@ -75,11 +76,21 @@ export class EngineBridge {
   }
 
   emit<K extends keyof EngineBridgeEventMap>(event: K, data: EngineBridgeEventMap[K]): void {
+    if (event === 'view:toggle-face' && data && 'face' in data) {
+      useSelectionStore.setState({activeFace:data.face});
+    }
     const set = this._listeners.get(event);
     if (set) {
       set.forEach((cb) => (cb as EventCallback<EngineBridgeEventMap[K]>)(data));
     }
   }
+
+  private lookup?: (id:string)=>number|undefined;
+  setRouteLookup(lookup?: (id:string)=>number|undefined) {
+    this.lookup=lookup;
+    this.emit('routes:change',undefined);
+  }
+  routedLength(id:string) {return this.lookup?.(id);}
 
   // --- Decoupled Command Dispatch ---
 
@@ -114,9 +125,9 @@ export class EngineBridge {
     );
 
     const unsubSelection = useSelectionStore.subscribe(
-      (state) => ({ type: state.selectedType, id: state.selectedId }),
+      (state) => ({ type: state.selectedType, id: state.selectedId, group:state.group }),
       (sel) => handlers.onSelectionChanged(sel.type, sel.id),
-      { equalityFn: (previous, next) => previous.type === next.type && previous.id === next.id }
+      { equalityFn: (previous, next) => previous.type === next.type && previous.id === next.id && previous.group === next.group }
     );
 
     this._unsubscribeStore = () => {

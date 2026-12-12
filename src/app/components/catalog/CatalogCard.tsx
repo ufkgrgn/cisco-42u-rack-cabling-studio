@@ -133,7 +133,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         </div>
       </div>
 
-      {item.u === 1 && ['switch','fiber-switch','compact'].includes(item.category) &&
+      {((item.u === 1 && ['switch','fiber-switch','compact'].includes(item.category)) ||
+        (item.category === 'organizer' && item.u <= 2)) &&
         <SwitchPreview item={item} />}
       {/* Bottom row: Quick Mount & Custom Actions */}
       <div className="mt-auto pt-1 border-t border-[var(--border-color)] flex items-center justify-between text-[11px]">

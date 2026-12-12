@@ -7,7 +7,7 @@ import { RackContainer } from './RackContainer';
 import { FrustumCuller } from './FrustumCuller';
 import { LODManager } from './LODManager';
 import { CableBatchRenderer, CableBatchRenderStats } from './CableBatchRenderer';
-import { PackedCableGeometry } from '../cabling/types';
+import type { CableRenderBatchData } from './CableBatchRenderer';
 import { RackModel, DeviceCatalogItem } from '../../core/types';
 import { CullingStats } from './types';
 
@@ -23,6 +23,7 @@ export class SceneGraph {
   public backgroundLayer: Container;
   public rackLayer: Container;
   public cablingLayer: Container;
+  private readonly guides = new Container();
   public interactionLayer: Container;
   public cableBatchRenderer: CableBatchRenderer;
 
@@ -40,12 +41,13 @@ export class SceneGraph {
     this.cablingLayer = new Container();
     this.interactionLayer = new Container();
 
-    this.cableBatchRenderer = new CableBatchRenderer();
+    this.cableBatchRenderer = new CableBatchRenderer(this.cablingLayer);
     this.cablingLayer.addChild(this.cableBatchRenderer);
 
     this.worldContainer.addChild(this.backgroundLayer);
     this.worldContainer.addChild(this.rackLayer);
     this.worldContainer.addChild(this.cablingLayer);
+    this.cablingLayer.addChild(this.guides);
     this.worldContainer.addChild(this.interactionLayer);
 
     this.culler = new FrustumCuller(100);
@@ -90,6 +92,7 @@ export class SceneGraph {
 
       if (!container) {
         container = new RackContainer(rackModel);
+        this.guides.addChild(container.guideLayer);
         container.x = targetX;
         container.setActiveFace(this.activeFace);
         this.rackContainers.set(rackModel.id, container);
@@ -103,6 +106,7 @@ export class SceneGraph {
           container.setActiveFace(this.activeFace);
         }
       }
+      container.guideLayer.position.copyFrom(container.position);
       if (catalogChanged || this.rackModels.get(container) !== rackModel) {
         container.syncDevices(rackModel.devices, catalog, true);
         this.rackModels.set(container, rackModel);
@@ -110,7 +114,7 @@ export class SceneGraph {
     });
   }
 
-  public setCableGeometry(geometry: PackedCableGeometry | null): void {
+  public setCableGeometry(geometry: CableRenderBatchData | null): void {
     this.cableBatchRenderer.setGeometry(geometry);
   }
 

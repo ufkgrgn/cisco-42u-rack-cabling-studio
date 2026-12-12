@@ -23,6 +23,7 @@ export class CameraController {
   private _lastPointerY = 0;
 
   // Multi-touch tracking
+  public get spacePressed(): boolean { return this._isSpacePressed; }
   private _activePointers: Map<number, { x: number; y: number; pointerType: string }> = new Map();
   private _lastPinchDistance: number | null = null;
   private _lastPinchCenter: { x: number; y: number } | null = null;
@@ -425,14 +426,14 @@ export class CameraController {
       const clampedDelta = Math.min(100, Math.max(-100, deltaY));
       const factor = Math.exp(-clampedDelta * 0.0015);
       if (Number.isFinite(factor)) {
-        this._camera.zoomAt(screenAnchorX, screenAnchorY, factor);
+        this._camera.wheelAt(screenAnchorX, screenAnchorY, factor);
       }
       return;
     }
 
     // Mode B: Shift+Wheel = Horizontal Pan
     if (e.shiftKey) {
-      this._camera.panBy(-deltaY, 0);
+      this._camera.panBy(-(deltaY || deltaX), 0);
       return;
     }
 

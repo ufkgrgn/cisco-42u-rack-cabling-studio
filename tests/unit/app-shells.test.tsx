@@ -11,6 +11,9 @@ import { THEME_STORAGE_KEY } from '../../src/app/hooks/useTheme';
 
 vi.mock('../../src/engine/canvas/PixiCanvas', () => {
   class MockPixiCanvas {
+    public positionLocks = new Set<string>();
+    public filterCables = vi.fn();
+    public armPlacement = vi.fn();
     public status = 'uninitialized';
     public portInteraction = {
       getPendingConnection: () => null,
@@ -405,8 +408,11 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
         endpoint: { rackId: 'rack-1', deviceInstanceId: 'dev-7', portId: 'p1', face: 'front' },
       });
     });
-    expect(useSelectionStore.getState().selectedType).toBe('device');
-    expect(useSelectionStore.getState().selectedId).toBe('dev-7');
+    expect(useSelectionStore.getState().selectedType).toBe('port');
+    expect(useSelectionStore.getState().selectedId).toBe('rack-1:dev-7:front:p1');
+    expect(useSelectionStore.getState().selectedPort?.portId).toBe('p1');
+    fireEvent.keyDown(window, {key:'Escape'});
+    expect(useSelectionStore.getState().selectedPort).toBeNull();
   });
 
   it('switches cleanly between 2D and lazy 3D Viewport in DesktopStudioShell via Toolbar and CommandPalette', async () => {

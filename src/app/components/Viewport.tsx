@@ -8,8 +8,12 @@ import {
   X,
 
 } from 'lucide-react';
-import { PortReadout } from './PortReadout';
+import { getProjectIndexes, useProjectStore } from '../../core/state/projectStore';
+import { endpointTitle, PortReadout } from './PortReadout';
 import { PixiCanvas } from '../../engine/canvas/PixiCanvas';
+import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { SmartPatch } from './SmartPatch';
+import { CanvasTools } from './CanvasTools';
 import { engineBridge } from '../../engine/bridge/EngineBridge';
 import type { EngineStatus, SupportedRendererType } from '../../engine/canvas/types';
 import type { CableEndpoint } from '../../core/types';
@@ -29,8 +33,11 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
   const [rendererType, setRendererType] = useState<SupportedRendererType>('webgl');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [pendingEndpoint, setPendingEndpoint] = useState<CableEndpoint | null>(null);
+  const pendingLabel = React.useMemo(() => pendingEndpoint &&
+    endpointTitle(pendingEndpoint,getProjectIndexes(useProjectStore.getState().project)).port,[pendingEndpoint]);
   const [validationToast, setValidationToast] = useState<ValidationToastState | null>(null);
   const [opacity, setOpacity] = useState(100);
+  const projectId=useProjectStore(s=>s.project.id);
   const hoveredPort = useSelectionStore(state => state.hoveredPort);
   const [hasMetrics, setHasMetrics] = useState<boolean>(false);
 
@@ -76,16 +83,19 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
   }, []);
 
   useEffect(() => {
-    if (!pendingEndpoint) return;
+    if (readOnly) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('input,textarea,dialog,[contenteditable]'))) {
+        const selection = useSelectionStore.getState();
+        if (!pendingEndpoint && !selection.selectedType) return;
+        selection.clearSelection();
         e.preventDefault();
-        handleCancelPending();
+        if (pendingEndpoint) handleCancelPending();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingEndpoint, handleCancelPending]);
+  }, [pendingEndpoint, handleCancelPending, readOnly]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -175,11 +185,9 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       }
     });
 
-    const unsubPortClick = engineBridge.on('port:click', ({ endpoint }) => {
-      if (isCancelled) return;
-      const sel = useSelectionStore.getState();
-      sel.setActiveRack(endpoint.rackId);
-      sel.select('device', endpoint.deviceInstanceId);
+    const unsubPortClick = engineBridge.on('port:click', ({endpoint}) => {
+      const selection = useSelectionStore.getState();
+      if (!isCancelled && !selection.pendingConnection) selection.selectPort(endpoint);
     });
 
     queueMicrotask(() => void initEngine());
@@ -248,6 +256,12 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         className="absolute inset-0 w-full h-full block touch-none"
       />
 
+      {!readOnly && status === 'ready' && engineRef.current && !pendingEndpoint && (
+        <CanvasTools engine={engineRef.current} />
+      )}
+
+      {!readOnly && status==='ready' && engineRef.current && containerRef.current &&
+        <WorkspaceNavigation key={projectId} engine={engineRef.current} host={containerRef.current}/>}
       {/* Initializing Spinner Overlay */}
       {status === 'initializing' && (
         <div
@@ -310,7 +324,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         >
           <Cable className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <span className="truncate">
-            Connecting from <b className="font-mono">{pendingEndpoint.portId}</b> — click target port or press Esc / Cancel
+            Connecting from <b className="font-mono">{pendingLabel}</b> — click target port or press Esc / Cancel
           </span>
           <button
             type="button"
@@ -364,13 +378,14 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         </div>
       )}
       {mode === 'analysis' && <div className="power-legend">Device power · W/U <i /> 0 – 500+</div>}
+      {mode==='cabling' && !readOnly && !pendingEndpoint && status==='ready' && <SmartPatch/>}
       {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
         Cable opacity
         <input type="range" aria-label="Cable opacity" min={5} max={100} value={opacity}
           onChange={event => setOpacity(Number(event.target.value))} />
         {opacity}%
       </label>}
-      {!readOnly && hoveredPort && mode !== 'analysis' && engineRef.current && containerRef.current && (
+      {!readOnly && !pendingEndpoint && hoveredPort && mode !== 'analysis' && engineRef.current && containerRef.current && (
         <PortReadout ep={hoveredPort} engine={engineRef.current} host={containerRef.current} />
       )}
 

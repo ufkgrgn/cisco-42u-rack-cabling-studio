@@ -147,20 +147,20 @@ function buildSyntheticTopology(rackCount, devicesPerRack, cablesPerRack) {
     for (let i = 0; i < intraRackPerRack; i++) {
       const srcIdx = i % half;
       const dstIdx = half + (i % half);
-      const portNum = Math.floor(i / half) + 1; // ge1..ge4 (or p1..p4)
+      const portNum = Math.floor(i / half) + 1;
       cableIdx++;
       cables.push({
         id: `cbl-${cableIdx}`,
         from: {
           rackId,
           deviceInstanceId: `dev-r${r + 1}-d${srcIdx + 1}`,
-          portId: `p${portNum}`,
+          portId: `port_${portNum}`,
           face: 'front',
         },
         to: {
           rackId,
           deviceInstanceId: `dev-r${r + 1}-d${dstIdx + 1}`,
-          portId: `p${portNum}`,
+          portId: `port_${portNum}`,
           face: 'front',
         },
         color: colors[i % colors.length],
@@ -178,13 +178,13 @@ function buildSyntheticTopology(rackCount, devicesPerRack, cablesPerRack) {
         from: {
           rackId,
           deviceInstanceId: `dev-r${r + 1}-d${k + 1}`,
-          portId: `sfp${k + 1}`,
+          portId: `uplink_${k + 49}`,
           face: 'front',
         },
         to: {
           rackId: nextRackId,
           deviceInstanceId: `dev-r${nextR + 1}-d${half + k + 1}`,
-          portId: `sfp${k + 1}`,
+          portId: `uplink_${k + 49}`,
           face: 'front',
         },
         color: '#facc15',
@@ -315,6 +315,9 @@ async function main() {
       const portCount = geometry.portsByKey.size;
       // 2. Cable routing (`routeCablesPacked`)
       const routeInput = engine.buildCableRouteInput(geometry, cables);
+      if (routeInput.cables.length !== cables.length) {
+        throw new Error('Synthetic cable endpoints do not match the current catalog');
+      }
       let packed = null;
       const routeCablesPacked = measure(() => {
         packed = engine.routeCablesPacked(routeInput);

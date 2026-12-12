@@ -153,6 +153,8 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
   };
 
   const handleRowSelect = (cableId: string) => {
+    const cable = useProjectStore.getState().getCableById(cableId);
+    if (cable) engineBridge.emit('view:toggle-face',{face:cable.from.face});
     selectEntity('cable', cableId);
     engineBridge.emit('cable:select', { cableId });
     onSelectCable?.(cableId);
@@ -293,9 +295,9 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                         <span className="text-xs uppercase px-1.5 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0">
                           {cable.category}
                         </span>
-                        {cable.lengthMeters !== undefined && (
+                        {(cable.purchaseLengthMeters != null || cable.lengthMeters !== undefined) && (
                           <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
-                            {cable.lengthMeters}m
+                            {cable.purchaseLengthMeters != null ? 'Order '+cable.purchaseLengthMeters : cable.lengthMeters}m
                           </span>
                         )}
                       </div>

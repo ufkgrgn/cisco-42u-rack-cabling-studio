@@ -1,14 +1,14 @@
+import { drawDigits, patchStrips, portNumber } from './PortLegend';
 // ============================================================================
 // DeviceContainer: 3-Tier Multi-LOD Device Twin
 // Uses lazy DETAILED faceplate construction + PortAtlas shared GraphicsContext
 // + deterministic parametric port coordinates (assignParametricPortCoords).
 // ============================================================================
 
-import { measureRows } from './FaceplateArtwork';
+import { portPreview } from './PortPreview';
 import { acquirePlate, releasePlate } from './FaceplateTexture';
 import { Container, DestroyOptions, Graphics, Sprite, Text } from 'pixi.js';
 import type { DeviceInstance, DeviceCatalogItem, PortDefinition } from '../../core/types';
-import { computeParametricPortGeometry } from '../../core/catalog/faceplateLayout';
 import { createPortGlyph, getPortGlyphSpec, rj45Width } from './PortAtlas';
 import { LODTier } from './types';
 
@@ -41,12 +41,22 @@ export class DeviceContainer extends Container {
   private _selectionBorder: Graphics;
   private _portBays: Graphics;
   private sharedPlate = false;
+  private rearPlate = false;
+  public guide?: Sprite;
   private _detailedBuilt = false;
   private _detailLabelScale = 1;
   private _labelWidth = 0;
+  private sockets?: Graphics;
+  private standardLabelX=34;
+  private standardLabelWidth=0;
+
+  private clearSockets() {
+    this.sockets?.destroy({context:false});
+    this.sockets=undefined;
+  }
   private _resolvedPorts: ResolvedDevicePort[] = [];
 
-  constructor(instance: DeviceInstance, catalogItem: DeviceCatalogItem) {
+  constructor(instance: DeviceInstance, catalogItem: DeviceCatalogItem, private readonly guides?: Container) {
     super();
     this._instance = instance;
     this.catalogItem = catalogItem;
@@ -112,6 +122,7 @@ export class DeviceContainer extends Container {
   }
 
   private clearDetailedView(): void {
+    if (this._portBays.parent === this.detailedView) this.addChildAt(this._portBays,2);
     this._portBays.clear();
     for (let i = this.detailedView.children.length - 1; i >= 0; i--) {
       const c = this.detailedView.children[i];
@@ -121,7 +132,10 @@ export class DeviceContainer extends Container {
         c.destroy({ children: true, context: false });
       }
     }
-    if (this.sharedPlate) releasePlate(this.catalogItem);
+    this.guide?.destroy();
+    this.guide = undefined;
+    if (this.sharedPlate) releasePlate(this.catalogItem,this.rearPlate);
+    this.rearPlate = false;
     this.sharedPlate = false;
     this._detailedBuilt = false;
     this._detailLabelScale = 1;
@@ -129,6 +143,7 @@ export class DeviceContainer extends Container {
   }
 
   private rebuildFaceViews(): void {
+    this.clearSockets();
     for (let i = this.standardView.children.length - 1; i >= 0; i--) {
       const c = this.standardView.children[i];
       if (c) {
@@ -168,6 +183,7 @@ export class DeviceContainer extends Container {
         this.detailedView.visible = true;
         break;
     }
+    if (this.guide) this.guide.visible = tier !== LODTier.OVERVIEW;
     this._portBays.visible = tier === LODTier.DETAILED;
     this.updateModelLabel();
   }
@@ -187,10 +203,13 @@ export class DeviceContainer extends Container {
 
   private updateModelLabel(): void {
     const label = this.standardView.children[1];
+    if (this.sockets) this.sockets.visible = this.currentLOD !== LODTier.DETAILED || !this._detailedBuilt;
     const preview = this.standardView.children[2];
     if (preview) preview.visible = !this._detailedBuilt || !this._resolvedPorts.length || this.currentLOD !== LODTier.DETAILED;
-    if (label) {
-      const scale = this.currentLOD === LODTier.DETAILED ? this._detailLabelScale : 1;
+    if (label instanceof Text) {
+      const detailed = this.currentLOD===LODTier.DETAILED && this._detailedBuilt;
+      label.x = detailed ? 34 : this.standardLabelX;
+      const scale = detailed ? this._detailLabelScale : Math.min(1,this.standardLabelWidth/Math.max(1,this._labelWidth));
       label.visible = scale >= .48;
       label.scale.set(scale);
     }
@@ -212,14 +231,21 @@ export class DeviceContainer extends Container {
       .rect(24, this.heightPx - 4, 480 * load, 3).fill({color});
   }
 
-  public setSelected(selected: boolean): void {
-    if (selected === this._isSelected) return;
+  public setSelected(selected: boolean, zoom = 1): void {
+    if (!selected && !this._isSelected) return;
     this._isSelected = selected;
     this._selectionBorder.clear();
     if (selected) {
       this._selectionBorder
-        .rect(0, 0, this.widthPx, this.heightPx)
-        .stroke({ color: 0x38bdf8, width: 2 });
+        .roundRect(0,0,this.widthPx,this.heightPx,2)
+        .stroke({color:0x061622,width:3.5/zoom,alpha:.85})
+        .roundRect(0,0,this.widthPx,this.heightPx,2)
+        .stroke({color:0x39caff,width:1.6/zoom});
+      for (const x of [0,this.widthPx]) for (const y of [0,this.heightPx]) {
+        const tick = Math.min(10,8/zoom);
+        this._selectionBorder.moveTo(x+(x?-tick:tick),y).lineTo(x,y).lineTo(x,y+(y?-tick:tick))
+          .stroke({color:0x9ff2ff,width:2.6/zoom});
+      }
     }
   }
 
@@ -230,6 +256,7 @@ export class DeviceContainer extends Container {
   public override destroy(options?: DestroyOptions): void {
     // Ensure port glyphs sharing PortAtlas contexts are detached safely before destroy(true)
     this.clearDetailedView();
+    this.clearSockets();
     super.destroy(options);
   }
 
@@ -244,9 +271,48 @@ export class DeviceContainer extends Container {
   }
 
   private buildStandard(): void {
+    this.zIndex = this.activeFace === this.instance.face ? 1 : 0;
+    this.visible = this.activeFace === 'rear' || this.instance.face !== 'rear';
+    if (!this.visible) return;
+    if (this.activeFace === this.instance.face && this.catalogItem.category === 'organizer' && !this.catalogItem.ports.length) {
+      if (this.uHeight > 2) {
+        const channel = new Graphics();
+        for (const x of [24,456]) {
+          channel.rect(x,0,48,this.heightPx).fill(0x111418);
+          for (let y=2;y<this.heightPx;y+=16) channel.rect(x,y,48,8).fill(0x454b51);
+          channel.rect(x+9,0,30,this.heightPx).fill(0x2c3034);
+        }
+        this.standardView.addChild(channel);
+        return;
+      }
+      const plate = acquirePlate(this.catalogItem, [], new Map());
+      if (plate) {
+        this.sharedPlate = true;
+        for (const texture of [plate.texture, plate.front]) {
+          if (!texture) continue;
+          const sprite = new Sprite(texture);
+          sprite.width = 528;
+          sprite.height = this.heightPx;
+          if (texture === plate.front && this.guides) {
+            this.guide = this.guides.addChild(sprite);
+            sprite.position.copyFrom(this.position);
+          } else {
+            this.standardView.addChild(sprite);
+          }
+        }
+        return;
+      }
+    }
+    const bank=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight);
+    this.standardLabelX=bank.labelX;
+    this.standardLabelWidth=bank.labelWidth;
+    if (bank.layout.length) {
+      this.sockets=new Graphics({context:bank.context});
+      this.addChildAt(this.sockets,this.getChildIndex(this._selectionBorder));
+    }
     const g = new Graphics();
     if (this.activeFace !== this._instance.face) {
-      // Rear metallic chassis facia with fan exhaust and PSU outlines
+      // Rear silhouette and mounting hardware at planning zoom
       g.roundRect(24, 0, 480, this.heightPx, 2)
         .fill({ color: 0x111622 })
         .stroke({ color: 0x2b394f, width: 1 });
@@ -262,30 +328,17 @@ export class DeviceContainer extends Container {
         g.circle(516, cy, 3).fill({ color: 0x475569 });
       }
 
-      // PSU bay outline
-      g.rect(380, 4, 100, Math.max(16, this.heightPx - 8))
-        .fill({ color: 0x090d14 })
-        .stroke({ color: 0x1e293b, width: 1 });
-
-      // Fan exhaust grilles
-      const fanRadius = Math.min(11, Math.max(6, (this.heightPx - 8) / 2));
-      g.circle(280, this.heightPx / 2, fanRadius)
-        .fill({ color: 0x090d14 })
-        .stroke({ color: 0x334155, width: 1 });
-      if (this.heightPx >= 64) {
-        g.circle(320, this.heightPx / 2, fanRadius)
-          .fill({ color: 0x090d14 })
-          .stroke({ color: 0x334155, width: 1 });
-      }
-
+      g.rect(26,1,476,1).fill(0x565e67);
+      g.rect(26,this.heightPx-2,476,1).fill(0x06090d);
       this.standardView.addChild(g);
 
       // Rear label
       const label = new Text({
-        text: `${this.catalogItem.modelTag || this.catalogItem.name} · Arka`,
+        text: `${this.catalogItem.modelTag || this.catalogItem.name} · REAR`,
         style: { fill: 0x94a3b8, fontSize: 10, fontFamily: 'monospace', fontWeight: 'bold' },
-        resolution: 1,
+        resolution: 2,
       });
+      this._labelWidth=label.text.length*6.2;
       label.position.set(34, Math.max(0, (this.heightPx - 12) / 2));
       this.standardView.addChild(label);
       return;
@@ -327,7 +380,7 @@ export class DeviceContainer extends Container {
       g.rect(x - 2, 15.5, 4, 1).fill(0x101318);
     }
     // The layout preview stays legible when individual ports are below the detail threshold.
-    if (isSwitch && this.catalogItem.manufacturer === 'Cisco') {
+    if (isSwitch && bank.labelX===34 && bank.labelWidth>28 && this.catalogItem.manufacturer === 'Cisco') {
       g.rect(34, 19, 24, 7).fill({ color: 0x222d31 });
       for (let i = 0; i < 4; i++) {
         g.circle(38 + i * 5, 22.5, 1).fill({ color: i === 0 ? 0x82bd87 : 0x575e56 });
@@ -335,10 +388,10 @@ export class DeviceContainer extends Container {
     }
     this.standardView.addChild(g);
     const model = this.instance.customLabel || this.catalogItem.modelTag || this.catalogItem.name;
-    const fontSize = !this.catalogItem.ports.length && model.length > 17
-      ? Math.max(10, Math.min(15, labelWidth / (model.length * .62))) : 15;
+    const available = Math.max(42,Math.min(labelWidth,bank.labelWidth));
+    const fontSize = Math.max(9, Math.min(11.5, available / (Math.max(1,model.length)*.62)));
     const charWidth = fontSize * 0.62;
-    const maxChars = Math.floor(labelWidth / charWidth + .001);
+    const maxChars = Math.floor(available / charWidth + .001);
     const text = model.length > maxChars ? model.slice(0, maxChars - 1) + '…' : model;
     this._labelWidth = text.length * charWidth;
     const label = new Text({
@@ -346,25 +399,10 @@ export class DeviceContainer extends Container {
       style: { fill: 0xe2e8f0, fontSize, fontFamily: 'monospace', fontWeight: '600' },
       resolution: 2,
     });
-    label.position.set(34, isSwitch ? 3 : Math.max(0, (this.heightPx - 16) / 2));
+    label.position.set(34, isSwitch ? 3 : Math.max(0, (this.heightPx - fontSize*1.2) / 2));
     this.standardView.addChild(label);
-    // At planning scale draw a compact schematic bank, never a second picking surface.
-    const preview = new Graphics();
-    this.standardView.addChild(preview);
-    if (isSwitch || isPatch || nexus) {
-      const rows = this.catalogItem.ports.length > 28 ? 2 : 1;
-      const columns = Math.ceil(this.catalogItem.ports.length / rows);
-      const step = Math.min(18, 272 / Math.max(1, columns));
-      for (let i = 0; i < this.catalogItem.ports.length; i++) {
-        const port = this.catalogItem.ports[i]!;
-        const x = 208 + Math.floor(i / rows) * step;
-        const y = rows === 1 ? 11 : 5 + i % 2 * 12;
-        const width = port.type === 'rj45' ? rj45Width(step) : step * .77;
-        preview.rect(x + (step - width) / 2, y, width, 9).fill(0x0b1117)
-          .stroke({width: 1, color: /sfp/i.test(port.type) ? 0x90cef1 : 0x85959c});
-      }
-      if (isPatch) preview.rect(206, 3, 280, 5).fill(0xdee3da);
-    } else if (this.catalogItem.category === 'organizer' || this.catalogItem.category === 'server') {
+    if (!bank.layout.length && (this.catalogItem.category === 'organizer' || this.catalogItem.category === 'server')) {
+      const preview=this.standardView.addChild(new Graphics());
       const server = this.catalogItem.category === 'server';
       for (let x = 214; x < 484; x += server ? 34 : 12) {
         preview.rect(x, 4, server ? 30 : 8, this.heightPx - 8).fill(0x0c1116);
@@ -374,48 +412,33 @@ export class DeviceContainer extends Container {
   }
 
   private buildDetailed(): void {
+    if (!this.visible || (this.activeFace === this.instance.face && this.catalogItem.category === 'organizer' && !this.catalogItem.ports.length)) {
+      this._detailedBuilt = true;
+      return;
+    }
     this.clearDetailedView();
 
-    let rawPorts: PortDefinition[] = this.catalogItem.ports || [];
-    let defaultFacing: 'front' | 'rear' = 'front';
+    const {layout:parametricPorts,rows:rowPitch}=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight);
 
-    if (this.activeFace === 'rear') {
-      if (this._instance.face === 'front') {
-        rawPorts = this.catalogItem.rearPorts || [];
-        defaultFacing = 'rear';
-      } else {
-        rawPorts = this.catalogItem.ports || [];
-        defaultFacing = 'front';
-      }
-    } else if (this._instance.face === 'rear') {
-      rawPorts = [];
-    }
-
-    const plateEligible = (this.heightPx === 32 || (this.heightPx === 64 && this.catalogItem.category === 'organizer' && !rawPorts.length))
+    const plateEligible = this.heightPx === 32
       && this.activeFace === this.instance.face &&
       ['switch','fiber-switch','compact','patch','patch-panel','organizer'].includes(this.catalogItem.category);
-    if (rawPorts.length === 0 && !plateEligible) {
+    const rear = this.activeFace !== this.instance.face && this.uHeight <= 2;
+    if (parametricPorts.length === 0 && !plateEligible && !rear) {
       this._detailedBuilt = true;
       return;
     }
 
-    // Deterministic parametric [0, 1] layout eliminating hardcoded port position drift
-    const parametricPorts = computeParametricPortGeometry(rawPorts, this.uHeight, {
-      preserveExisting: true,
-      category: this.catalogItem.category,
-      defaultFacing,
-    });
-
     const banks = new Map<string, { minX: number; maxX: number; minY: number; maxY: number }>();
-    const rowPitch = measureRows(parametricPorts);
-    if (plateEligible) {
+    if (plateEligible || rear) {
       const resolved = parametricPorts.map(p => ({
         id: p.id, name: p.name, type: p.type, xPct: p.xPct, yPct: p.yPct,
-        x: 24+p.xPct*480, y: p.yPct*32,
+        x: 24+p.xPct*480, y: p.yPct*this.heightPx,
       }));
-      const plate = acquirePlate(this.catalogItem, resolved, rowPitch);
+      const plate = acquirePlate(this.catalogItem, resolved, rowPitch,rear);
       if (plate) {
         this.sharedPlate = true;
+        this.rearPlate = rear;
         const sprite = new Sprite(plate.texture);
         sprite.width = this.widthPx;
         sprite.height = this.heightPx;
@@ -426,13 +449,17 @@ export class DeviceContainer extends Container {
             style: {fontFamily:'Arial',fontWeight:'bold',fontSize:6.5,fill:0xffffff},resolution:4,
           });
           label.anchor.set(.5);
-          label.position.set(29+plate.labelWidth/2,24);
+          label.position.set((rear ? 32 : 29)+plate.labelWidth/2,rear ? 19*this.uHeight : 24);
           if (label.width > plate.labelWidth-3) label.width = plate.labelWidth-3;
           this.detailedView.addChild(label);
         }
-        this._resolvedPorts = resolved;
-        this._detailedBuilt = true;
-        return;
+        if (!rear) {
+          this._resolvedPorts = resolved;
+          this._detailedBuilt = true;
+          return;
+        }
+        // Keep the port bays and glyphs above the mechanical backplate.
+        this.detailedView.addChild(this._portBays);
       }
     }
     // Keep the label in the bezel for layouts that have one. Fully populated
@@ -485,12 +512,20 @@ export class DeviceContainer extends Container {
     // A single vector path for the printed port legends, with no Text nodes per port.
     const patch = (this.catalogItem.category === 'patch' || this.catalogItem.category === 'patch-panel') &&
       resolved.every(port => port.y > 12 && port.y <= this.heightPx / 2);
-    if (patch) this._portBays.rect(32, 2, 464, 6).fill(0xd3d9da);
+    if (patch) {
+      const strips=patchStrips(resolved);
+      for (const {left,width,dividers} of strips) {
+        this._portBays.rect(left,2.1,width,6.4).fill(0xe6e9ed);
+        for (const x of dividers) this._portBays.rect(x-.12,2.45,.24,5.7).fill(0xb5bcc2);
+      }
+      if (!strips.length) for (const p of resolved) this._portBays.rect(p.x-4,2.1,8,6.4).fill(0xe6e9ed);
+    }
     let drewLegend = false;
     for (const port of resolved) {
-      const digits = port.name.match(/(?:^|\D)(\d{1,2})$/)?.[1];
+      const digits = ['switch','fiber-switch','compact','patch','patch-panel'].includes(this.catalogItem.category)
+        ? portNumber(port.name) : port.name.match(/(?:^|\D)(\d{1,2})$/)?.[1];
       if (!digits || (rowPitch.get(port.yPct) ?? 0) < 7) continue;
-      const y = patch ? 3 : port.yPct <= .5 ? port.y - 9.5 : port.y + 5;
+      const y = patch ? 3.3 : port.yPct <= .5 ? port.y - 9.5 : port.y + 5;
       if (y < .4 || y + 4.4 > this.heightPx) continue;
       drawDigits(this._portBays, digits, port.x, y);
       drewLegend = true;
@@ -521,21 +556,5 @@ export class DeviceContainer extends Container {
       default:
         return 0x475569;
     }
-  }
-}
-
-const digitMasks = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
-const segments = [[0,0,2,0],[2,0,2,2],[2,2,2,4],[2,4,0,4],[0,4,0,2],[0,2,0,0],[0,2,2,2]] as const;
-
-function drawDigits(g: Graphics, digits: string, center: number, y: number): void {
-  let x = center - (digits.length * 3 - 1) / 2;
-  for (const digit of digits) {
-    const mask = digitMasks[Number(digit)]!;
-    for (let i = 0; i < segments.length; i++) {
-      if (!(mask & (1 << i))) continue;
-      const [a,b,c,d] = segments[i]!;
-      g.moveTo(x+a, y+b).lineTo(x+c, y+d);
-    }
-    x += 3;
   }
 }

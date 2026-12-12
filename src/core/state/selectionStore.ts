@@ -1,3 +1,4 @@
+import { getEndpointPortKey } from '../domain/networkRules';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { CableEndpoint } from '../types';
@@ -10,14 +11,20 @@ export interface PendingConnection {
 }
 
 export interface SelectionState {
+  group: readonly string[] | null;
+  selectGroup: (type:'device'|'cable', ids:readonly string[]) => void;
+  toggleMember: (type:'device'|'cable', id:string) => void;
   selectedType: SelectionType;
   selectedId: string | null;
   activeRackId: string;
+  activeFace: 'front' | 'rear';
+  selectedPort: CableEndpoint | null;
   hoveredPort: CableEndpoint | null;
   pendingConnection: PendingConnection | null;
 
   // Actions
   select: (type: SelectionType, id: string | null) => void;
+  selectPort: (ep: CableEndpoint) => void;
   clearSelection: () => void;
   setActiveRack: (rackId: string) => void;
   setHoveredPort: (endpoint: CableEndpoint | null) => void;
@@ -27,23 +34,44 @@ export interface SelectionState {
 }
 
 export const useSelectionStore = create<SelectionState>()(
-  subscribeWithSelector((set) => ({
+  subscribeWithSelector((set,get) => ({
+    group:null,
+    selectGroup: (type, ids) => {
+      const unique = [...new Set(ids)];
+      if (!unique.length) return get().clearSelection();
+      set({selectedType:type, selectedId:unique[unique.length-1]!, selectedPort:null,
+        group:unique.length>1 ? unique : null});
+    },
+    toggleMember: (type,id) => {
+      const s = get();
+      const ids = new Set(s.selectedType===type && s.selectedId ? s.group ?? [s.selectedId] : []);
+      if (!ids.delete(id)) ids.add(id);
+      s.selectGroup(type,[...ids]);
+    },
     selectedType: null,
     selectedId: null,
     activeRackId: 'rack-1',
+    activeFace: 'front',
+    selectedPort: null,
     hoveredPort: null,
     pendingConnection: null,
 
+    selectPort: (ep) => set((state) => {
+      const selectedId = getEndpointPortKey(ep);
+      if (state.selectedPort && state.selectedId === selectedId && state.activeRackId === ep.rackId) return state;
+      return { group:null, selectedType: 'port', selectedId, selectedPort: {...ep}, activeRackId: ep.rackId };
+    }),
+
     select: (type, id) =>
       set((state) => {
-        if (state.selectedType === type && state.selectedId === id) return state;
-        return { selectedType: type, selectedId: id };
+        if (!state.group && state.selectedType === type && state.selectedId === id) return state;
+        return { group:null, selectedType: type, selectedId: id, selectedPort: null };
       }),
 
     clearSelection: () =>
       set((state) => {
         if (state.selectedType === null && state.selectedId === null) return state;
-        return { selectedType: null, selectedId: null };
+        return { group:null, selectedType: null, selectedId: null, selectedPort: null };
       }),
 
     setActiveRack: (rackId) =>
@@ -72,7 +100,9 @@ export const useSelectionStore = create<SelectionState>()(
         const draft = {
           selectedType: state.selectedType,
           selectedId: state.selectedId,
+          selectedPort: state.selectedPort,
           activeRackId: state.activeRackId,
+          activeFace: state.activeFace,
           hoveredPort: state.hoveredPort ? { ...state.hoveredPort } : null,
           pendingConnection: state.pendingConnection
             ? {
@@ -82,16 +112,22 @@ export const useSelectionStore = create<SelectionState>()(
             : null
         };
         updater(draft as unknown as SelectionState);
+        if (draft.selectedType !== 'port' || (draft.selectedPort && getEndpointPortKey(draft.selectedPort) !== draft.selectedId)) {
+          draft.selectedPort = null;
+        }
         if (
           draft.selectedType === state.selectedType &&
           draft.selectedId === state.selectedId &&
+          draft.selectedPort === state.selectedPort &&
           draft.activeRackId === state.activeRackId &&
+          draft.activeFace === state.activeFace &&
           draft.hoveredPort === state.hoveredPort &&
           draft.pendingConnection === state.pendingConnection
         ) {
           return state;
         }
-        return draft;
+        return {...draft,group:draft.selectedId===state.selectedId && draft.selectedType===state.selectedType &&
+          draft.activeFace===state.activeFace ? state.group : null};
       })
   }))
 );

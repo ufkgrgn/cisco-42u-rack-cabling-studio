@@ -65,12 +65,14 @@ export class FrustumCuller {
       if (isOffscreen) {
         if (rack.visible) {
           rack.visible = false;
+          rack.guideLayer.visible = false;
           rack.culled = true;
         }
         culledCount++;
       } else {
         if (!rack.visible) {
           rack.visible = true;
+          rack.guideLayer.visible = true;
           rack.culled = false;
         }
         visibleCount++;

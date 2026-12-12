@@ -623,6 +623,11 @@ export class IndexedDBStorageEngine {
           }
           break;
         }
+        case 'CABLE_UPDATE': {
+          const idx=state.cables.findIndex(c=>c.id===delta.cable?.id);
+          if (idx>=0) draft.cables[idx]=delta.cable;
+          break;
+        }
         case 'CABLE_REMOVE': {
           const idx = state.cables.findIndex((c) => c.id === delta.cableId);
           if (idx !== -1) {

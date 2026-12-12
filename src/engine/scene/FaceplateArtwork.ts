@@ -1,3 +1,6 @@
+import { drawDigits, patchStrips, portNumber } from './PortLegend';
+import { paintRear } from './RearArtwork';
+import { paintOrganizer } from './OrganizerArtwork';
 import type { DeviceCatalogItem } from '../../core/types';
 import type { ResolvedDevicePort } from './DeviceContainer';
 import type { ParametricPort } from '../../core/catalog/faceplateLayout';
@@ -43,7 +46,7 @@ export function switchFinish(item: DeviceCatalogItem) {
 
 export function paintPlate(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  item: DeviceCatalogItem, ports: ResolvedDevicePort[], pitch: Map<number,number>, units = 1
+  item: DeviceCatalogItem, ports: ResolvedDevicePort[], pitch: Map<number,number>, units = 1, includeFront = true, rear = false
 ): number {
   const box = (x:number,y:number,w:number,h:number,color:string | CanvasGradient) => {
     ctx.fillStyle = color;
@@ -87,18 +90,28 @@ export function paintPlate(
       metal.addColorStop(0,'#fff');
       metal.addColorStop(.75,'#83868a');
       metal.addColorStop(1,'#2b2b2d');
+      disk(x+12.4,16.8,6.8,'#05080ba1');
       disk(x+12,16,6.4,'#08090b');
-      disk(x+12,16,5.9,'#d6d7db');
-      disk(x+12,16,5.4,metal);
-      disk(x+12,16,4.1,shade(12,8,'#f1f2f3','#999a9b','#55565a'));
-      box(x+9,16,6,1.3,'#dcdbd5');
-      box(x+11.3,14,1.4,5.6,'#dcdbd5');
-      box(x+9,15.3,6,1.4,'#27282a');
-      box(x+11.3,13,1.4,6,'#27282a');
+      disk(x+12,16,5.98,shade(10,12,'#fafafa','#808690','#373b43','#dddedf'));
+      disk(x+12,16,5.38,'#292b30');
+      disk(x+12,16,4.96,metal);
+      disk(x+12,16,4.13,shade(12,8,'#f4f4f5','#b2b5b8','#626367','#b2b6be'));
+      ctx.save();
+      ctx.translate(x+12,16);
+      ctx.rotate(x ? .21 : -.14);
+      for (let arm=0;arm<4;arm++) {
+        box(-.82,-3.08,1.64,3.2,'#f1f0ed');
+        box(-.78,-2.86,1.56,3.04,'#434348');
+        box(-.54,-2.48,1.08,2.65,'#17181b');
+        ctx.rotate(Math.PI/2);
+      }
+      disk(0,0,.92,'#17181b');
+      ctx.restore();
     }
     ctx.restore();
   }
   ctx.scale(1,units);
+  if (rear) return paintRear(ctx,item,ports);
   const body = silver
     ? shade(0,32,'#f7f8fb','#c1c3c7','#d9dadd','#c3c5c9','#a4a7ac')
     : shade(0,32,'#51545a','#25282b','#17191c','#33373c');
@@ -111,29 +124,30 @@ export function paintPlate(
   box(24,30.9,480,.3,edge);
   // Brushed finish is baked once per model. A deterministic sequence prevents shimmer.
   const sheen = ctx.createLinearGradient(24,0,504,0);
-  ['#151b2724','#ffffff2c','#11182714','#ffffff24','#11141d20'].forEach((c,i)=>sheen.addColorStop(i/4,c));
+  ['#10162338','#ffffff3d','#10182720','#ffffff24','#05091826','#ffffff30','#11141d2e'].forEach((c,i,colors)=>sheen.addColorStop(i/(colors.length-1),c));
   box(24,1,480,30,sheen);
   let seed=73;
   const noise=()=> (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
-  for (const tint of ['#ffffff18','#03081612']) {
+  for (const tint of ['#ffffff1c','#03081617']) {
     ctx.fillStyle=tint;
-    for (let i=0;i<620;i++) {
+    for (let i=0;i<460;i++) {
       ctx.fillRect(25+noise()*421,1.25+noise()*29.2,5+noise()*51,.19);
     }
   }
-  box(24,1,480,.3,'#ffffff8c');
+  box(24,1,480,.36,'#ffffffbd');
+  box(24,1.38,480,.34,'#10172031');
+  box(24,29.96,480,.26,'#ffffff50');
+  for (const x of [25,501.6]) {
+    box(x,1.6,.57,28.3,'#00000055');
+    box(x+.55,1.6,.52,28.3,'#ffffff64');
+  }
   box(24,30.3,480,.45,'#00000040');
   box(24,1,.55,30,edge);
   box(503.3,1,.55,30,'#00000073');
   let labelWidth = 0;
   if (duct) {
-    box(36,7,456,19,shade(7,19,'#07080b','#010204','#3e4044'));
-    for (let i=0;i<38;i++) {
-      const x = 37+i*12;
-      box(x,6,7,20,shade(6,20,'#45484d','#121418','#373b42','#151619'));
-      box(x,6,.5,19,'#585b60');
-      box(x+7,7,1,18,'#020203');
-    }
+    paintOrganizer(ctx,item,false);
+    if (includeFront) paintOrganizer(ctx,item,true);
   } else {
     const margin = ports.reduce((m,p)=>Math.min(m,p.x-40),440);
     if (margin > 23) {
@@ -196,9 +210,13 @@ export function paintPlate(
           const y = patch ? 9.5 : 6.5;
           box(x,y,width,32-2*y,'#141517');
           box(x+.25,y+.35,width-.5,31.3-2*y,rail);
-          if (patch && columns.length === copperPorts.length) box(x,2.1,width,6.2,'#d0d3d6');
         }
       }
+    }
+    const strips=patch ? patchStrips(ports) : [];
+    for (const {left,width,dividers} of strips) {
+      box(left,2.1,width,6.4,shade(2.1,6.4,'#c7cdd1','#f0f3f5','#e5e9ec'));
+      for (const x of dividers) box(x-.12,2.45,.24,5.7,'#b5bcc2');
     }
     // A QSFP cage has its own pitch even when aligned to a dense SFP row.
     const byRow = [...ports].sort((a,b)=>a.y-b.y || a.x-b.x);
@@ -249,12 +267,21 @@ export function paintPlate(
           for (let j=0;j<4;j++) box(x-3.4+j*2,t+h-3.2,.9,.75,'#bba36b');
         }
       }
-      const digits = p.name.match(/(?:^|\D)(\d{1,2})$/)?.[1];
+      const digits = portNumber(p.name);
       const free = y<=16 ? t : 32-t-h;
       if (digits && free>2.6) {
-        const cy = y<=16 ? free/2+.3 : 32-free/2-.3;
-        if (patch) box(l,cy-3.1,w,6.2,'#d7d8db');
-        text(digits,x,cy,Math.min(5.6,free-.65),patch?'#18191a':ink,w-.5);
+        const cy = strips.length ? 5.3 : y<=16 ? free/2 : 32-free/2;
+        if (patch && !strips.length) {
+          const band=Math.min(6.2,free-.4);
+          box(l,cy-band/2,w,band,'#e6e9ed');
+        }
+        const scale = Math.min(1.04,(free-1.1)/4.6,(w-.6)/5.6);
+        ctx.beginPath();
+        drawDigits(ctx,digits,x,cy-2*scale,scale);
+        ctx.lineWidth=.56*scale;
+        ctx.lineCap='butt';
+        ctx.strokeStyle=patch || silver ? '#0a0e12' : '#e5eef2';
+        ctx.stroke();
       }
     }
   }

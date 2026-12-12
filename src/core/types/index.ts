@@ -119,6 +119,7 @@ export interface PlacementValidationResult {
 // 3. Cabling & Connectivity Types (M3 / M4 <-> M5)
 // ---------------------------------------------------------------------------
 export interface CableEndpoint {
+  label?: string;
   rackId: string;
   deviceInstanceId: string;
   portId: string;
@@ -140,12 +141,17 @@ export type CableCategory = 'copper' | 'fiber' | 'dac' | 'power';
 export type CableRoutingStyle = 'structured' | 'direct';
 
 export interface CableRun {
+  name?: string;
   id: string;
   from: CableEndpoint;
   to: CableEndpoint;
   color: string;
   category: CableCategory;
   routingStyle: CableRoutingStyle;
+  ductSide?: 'auto'|'left'|'right';
+  extensions?: Record<string,unknown>;
+  purchaseLengthMeters?: number|null;
+  measuredLengthMeters?: number|null;
   lengthMeters?: number;
   notes?: string;
 }

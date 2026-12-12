@@ -476,3 +476,22 @@ describe('Adversarial Camera & Affine Math Verification (M2_1)', () => {
     });
   });
 });
+
+it('accumulates wheel input at the cursor and stops on explicit focus', () => {
+  const camera = new Camera();
+  camera.smoothWheel = true;
+  const anchor = camera.screenToWorld(340,210);
+  camera.wheelAt(340,210,1.25);
+  camera.wheelAt(340,210,1.2);
+  for (let frame = 0; frame < 60; frame++) {
+    camera.update(1);
+    const point = camera.screenToWorld(340,210);
+    expect(point.x).toBeCloseTo(anchor.x,6);
+    expect(point.y).toBeCloseTo(anchor.y,6);
+  }
+  expect(camera.zoom).toBeCloseTo(1.5);
+  expect(camera.update(1)).toBe(false);
+  camera.wheelAt(300,200,1.1);
+  camera.fitToBounds(20,20,350,500);
+  expect(camera.update(1)).toBe(false);
+});

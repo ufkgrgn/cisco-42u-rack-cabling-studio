@@ -20,7 +20,7 @@ function PlateCanvas({item, large=false}: {item:DeviceCatalogItem;large?:boolean
       });
       const labelWidth = paintPlate(ctx,item,points.map(p => ({
         ...p, x:24+p.xPct*480, y:p.yPct*32,
-      })),measureRows(points));
+      })),measureRows(points),item.u);
       if (labelWidth) {
         ctx.font='bold 6.5px Arial';
         ctx.textAlign='center';
@@ -31,7 +31,7 @@ function PlateCanvas({item, large=false}: {item:DeviceCatalogItem;large?:boolean
     });
     return () => {cancelled = true;};
   },[item]);
-  return <canvas ref={ref} width={large?2112:528} height={large?128:32}
+  return <canvas ref={ref} width={large?2112:528} height={(large?128:32)*item.u}
     className="block w-full" aria-label={item.name+' front'} />;
 }
 

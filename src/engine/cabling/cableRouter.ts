@@ -25,6 +25,11 @@ const CONNECTOR_ALLOWANCE_MM = 200; // 100mm per connector & strain relief
 const SLACK_FACTOR = 1.05; // 5% service & bend radius slack
 const MIN_LENGTH_METERS = 0.3;
 
+export function estimateDropMeters(dx: number, dy: number): number {
+  const mm = Math.abs(dx)*MM_PER_PX_X + Math.abs(dy)*MM_PER_PX_Y;
+  return Math.max(MIN_LENGTH_METERS, Math.round(mm * SLACK_FACTOR / 100) / 10);
+}
+
 const DEFAULT_CORNER_RADIUS_PX = 10;
 const DEFAULT_LANE_SPACING_PX = 4;
 const DEFAULT_OVERHEAD_TRAY_GAP_PX = 5;
@@ -498,6 +503,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
   const categoryCodes = new Uint8Array(maxCount);
   const cableIds: string[] = [];
   const rackIds: string[] = [];
+  const continuations = new Set<number>();
 
   // Pre-allocate ~16 vertices (32 floats) per cable
   const writer = new PackedVertexWriter(maxCount * 32);
@@ -506,6 +512,16 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
 
   // Reusable scratch buffer for up to 8 (x, y) waypoints
   const waypoints = new Float64Array(16);
+  // Keep the lead vertical at the socket X until it reaches the guide row.
+  function appendGuide(n: number, x: number, y: number, row: number, reverse: boolean) {
+    waypoints[n++] = x;
+    waypoints[n++] = reverse ? row : y;
+    if (row !== y) {
+      waypoints[n++] = x;
+      waypoints[n++] = reverse ? y : row;
+    }
+    return n;
+  }
 
   let routedCount = 0;
 
@@ -514,7 +530,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     if (!cable) continue;
 
     const epA = resolveEndpoint(endpointsByKey, cable.fromKey, cable.from);
-    const epB = resolveEndpoint(endpointsByKey, cable.toKey, cable.to);
+    const epB = cable.continuation ? epA : resolveEndpoint(endpointsByKey, cable.toKey, cable.to);
     if (!epA || !epB) continue;
 
     const x1 = epA.x;
@@ -533,7 +549,16 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     const isInterRack = epA.rackId !== epB.rackId;
     writer.beginCable();
 
-    if (cable.routingStyle === 'direct') {
+    if (cable.continuation) {
+      // Only the visible leg belongs to this projection. Do not synthesize a hidden port.
+      const row = epA.guideY ?? y1;
+      const n = appendGuide(0,x1,y1,row,false);
+      waypoints[n] = cable.ductSide==='left' || (cable.ductSide!=='right' && x1 < epA.rackX + epA.rackWidth/2)
+        ? epA.leftDuctX : epA.rightDuctX;
+      waypoints[n+1] = row;
+      writer.pushFilletedPolyline(waypoints,n/2+1,cornerRadiusPx,cornerSegments);
+      continuations.add(routedCount);
+    } else if (cable.routingStyle === 'direct') {
       writer.pushDirectSagCurve(x1, y1, x2, y2, directSegments);
     } else if (isInterRack) {
       // Inter-rack structured overhead ladder-tray routing
@@ -572,29 +597,28 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       const baseDuctXB = sideB === 'left' ? leftDuctXB : rightDuctXB;
       const baseTrayY = Math.min(topTrayYA, topTrayYB);
 
-      const laneA = ductLanes.allocate(`${epA.rackId}:${sideA}`, y1, baseTrayY);
-      const laneB = ductLanes.allocate(`${epB.rackId}:${sideB}`, y2, baseTrayY);
+      const rowA = finiteOr(epA.guideY ?? y1, y1);
+      const rowB = finiteOr(epB.guideY ?? y2, y2);
+      const laneA = ductLanes.allocate(`${epA.rackId}:${sideA}`, rowA, baseTrayY);
+      const laneB = ductLanes.allocate(`${epB.rackId}:${sideB}`, rowB, baseTrayY);
       const ductXA = baseDuctXA + centeredLaneOffset(laneA, laneSpacingPx);
       const ductXB = baseDuctXB + centeredLaneOffset(laneB, laneSpacingPx);
 
       const trayLane = overheadLanes.allocate('overhead-tray', ductXA, ductXB);
       const trayY = baseTrayY - trayLane * overheadTrayGapPx;
 
-      // 6-point path: portA -> ductA -> overheadTray -> ductB -> portB
-      waypoints[0] = x1;
-      waypoints[1] = y1;
-      waypoints[2] = ductXA;
-      waypoints[3] = y1;
-      waypoints[4] = ductXA;
-      waypoints[5] = trayY;
-      waypoints[6] = ductXB;
-      waypoints[7] = trayY;
-      waypoints[8] = ductXB;
-      waypoints[9] = y2;
-      waypoints[10] = x2;
-      waypoints[11] = y2;
-
-      writer.pushFilletedPolyline(waypoints, 6, cornerRadiusPx, cornerSegments);
+      // Optional guide rows lead into the risers without changing either port.
+      let n = appendGuide(0,x1,y1,rowA,false);
+      waypoints[n++] = ductXA;
+      waypoints[n++] = rowA;
+      waypoints[n++] = ductXA;
+      waypoints[n++] = trayY;
+      waypoints[n++] = ductXB;
+      waypoints[n++] = trayY;
+      waypoints[n++] = ductXB;
+      waypoints[n++] = rowB;
+      n = appendGuide(n,x2,y2,rowB,true);
+      writer.pushFilletedPolyline(waypoints, n / 2, cornerRadiusPx, cornerSegments);
     } else {
       // Intra-rack structured routing via left or right vertical duct
       const rackWidth = finiteOr(epA.rackWidth, 634);
@@ -632,19 +656,13 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
           waypoints[7] = y2;
           writer.pushFilletedPolyline(waypoints, 4, cornerRadiusPx, cornerSegments);
         } else {
-          waypoints[0] = x1;
-          waypoints[1] = y1;
-          waypoints[2] = x1;
-          waypoints[3] = entryY;
-          waypoints[4] = ductX;
-          waypoints[5] = entryY;
-          waypoints[6] = ductX;
-          waypoints[7] = exitY;
-          waypoints[8] = x2;
-          waypoints[9] = exitY;
-          waypoints[10] = x2;
-          waypoints[11] = y2;
-          writer.pushFilletedPolyline(waypoints, 6, cornerRadiusPx, cornerSegments);
+          let n = appendGuide(0,x1,y1,entryY,false);
+          waypoints[n++] = ductX;
+          waypoints[n++] = entryY;
+          waypoints[n++] = ductX;
+          waypoints[n++] = exitY;
+          n = appendGuide(n,x2,y2,exitY,true);
+          writer.pushFilletedPolyline(waypoints,n/2,cornerRadiusPx,cornerSegments);
         }
       } else if (Math.abs(y1 - y2) < 1) {
         // Same-U structured loop via side duct without collinear overlap
@@ -707,6 +725,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
   if (routedCount === maxCount) {
     return {
       vertices: trimmedVertices,
+      continuations,
       vertexOffsets,
       vertexCounts,
       colors,
@@ -721,6 +740,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
   // Tightly slice metadata buffers when dangling cables were skipped
   return {
     vertices: trimmedVertices,
+    continuations,
     vertexOffsets: vertexOffsets.slice(0, routedCount),
     vertexCounts: vertexCounts.slice(0, routedCount),
     colors: colors.slice(0, routedCount),

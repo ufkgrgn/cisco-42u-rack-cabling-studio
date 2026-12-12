@@ -13,6 +13,7 @@ import { catalogRegistry } from '../../core/catalog/catalogRegistry';
 import { checkAABBOverlap } from '../../core/placement';
 
 export interface DragState {
+  originU?: number;
   isActive: boolean;
   catalogItem: DeviceCatalogItem;
   instanceId?: string;
@@ -45,6 +46,7 @@ export class DragManager {
   }
 
   public startDrag(params: {
+    originU?: number;
     catalogItem: DeviceCatalogItem;
     instanceId?: string;
     sourceRackId?: string;
@@ -52,10 +54,11 @@ export class DragManager {
   }): void {
     this._state = {
       isActive: true,
+      originU: params.originU,
       catalogItem: params.catalogItem,
       instanceId: params.instanceId,
       sourceRackId: params.sourceRackId,
-      face: params.face ?? 'front',
+      face: params.face ?? this._sceneGraph.activeFace,
     };
     this._ghost.show();
   }
@@ -103,6 +106,7 @@ export class DragManager {
       uHeight,
       isValid: !collision.hasCollision,
       snappedU: clampedStartU,
+      originU: this._state.originU,
       reason: collision.reason,
     });
 

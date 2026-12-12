@@ -7,6 +7,7 @@ export type WALActionType =
   | 'DEVICE_MOVE'
   | 'CABLE_ADD'
   | 'CABLE_REMOVE'
+  | 'CABLE_UPDATE'
   | 'RACK_RESIZE'
   | 'RACK_ADD'
   | 'RACK_REMOVE'

@@ -31,6 +31,8 @@ export interface PackedCableGeometry {
   cableIds: string[];
   /** Primary rackId for rack-level frustum grouping, or 'inter-rack' if endpoints are in different racks */
   rackIds: string[];
+  /** Indices that end at a side duct on this face. */
+  continuations?: Set<number>;
 }
 
 export const CABLE_CATEGORY_CODE = {
@@ -47,6 +49,8 @@ export type CableDuctSide = 'auto' | 'left' | 'right';
 
 /** Plain serializable world-space geometry for a single port endpoint */
 export interface CableEndpointGeometry {
+  /** Horizontal guide before the inter-rack riser. */
+  guideY?: number;
   x: number;
   y: number;
   rackId: string;
@@ -73,6 +77,7 @@ export interface CableRouteEndpointRef {
  */
 export interface CableRouteItem {
   id: string;
+  continuation?: boolean;
   fromKey?: string;
   toKey?: string;
   from?: CableRouteEndpointRef;

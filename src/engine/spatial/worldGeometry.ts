@@ -1,3 +1,4 @@
+import { organizerKind } from './organizerGeometry';
 // ============================================================================
 // Parametric World Geometry Engine (100% Pure Headless TypeScript)
 //
@@ -189,13 +190,10 @@ function resolveCatalogItem(
 /** D-ring organizers force a side-channel detour; other organizer types route directly. */
 function resolveOrganizerMode(item: DeviceCatalogItem): 'side' | 'direct' | undefined {
   if (item.category !== 'organizer') return undefined;
-  const probe = `${item.id} ${item.modelTag ?? ''} ${item.name}`.toLowerCase();
-  return probe.includes('d-ring') || probe.includes('dring') || probe.includes('d ring')
-    ? 'side'
-    : 'direct';
+  return organizerKind(item) === 'dring' ? 'side' : 'direct';
 }
 
-function selectVisiblePorts(
+export function selectVisiblePorts(
   device: DeviceInstance,
   catalogItem: DeviceCatalogItem | undefined | null,
   activeFace: 'front' | 'rear'
@@ -382,6 +380,12 @@ export function buildWorldGeometryIndex(
 
     const devices = rack.devices;
     if (!devices || devices.length === 0) continue;
+    // The near mounting plane covers the far panel only in occupied U slots.
+    const covered = new Set<number>();
+    if (activeFace === 'rear') for (const d of devices) {
+      if (d.face !== activeFace) continue;
+      for (let u=d.startU;u<d.startU+d.uHeight;u++) covered.add(u);
+    }
 
     for (let dIdx = 0; dIdx < devices.length; dIdx++) {
       const device = devices[dIdx]!;
@@ -423,6 +427,10 @@ export function buildWorldGeometryIndex(
         const port = normalized[pIdx]!;
         const xPct = typeof port.xPct === 'number' && Number.isFinite(port.xPct) ? port.xPct : 0.5;
         const yPct = typeof port.yPct === 'number' && Number.isFinite(port.yPct) ? port.yPct : 0.5;
+        if (covered.size && deviceRect.face !== activeFace) {
+          const slot = deviceRect.startU + deviceRect.uHeight - 1 - Math.min(deviceRect.uHeight-1,Math.floor(yPct*deviceRect.uHeight));
+          if (covered.has(slot)) continue;
+        }
         const dims = getPortPixelDimensions(port.type);
 
         const worldPort: PortWorldPosition = {

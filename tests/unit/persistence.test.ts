@@ -484,6 +484,19 @@ describe('Milestone M1 & Phase 0: Persistence & Schema Invariant Tests', () => {
       storage = new IndexedDBStorageEngine(`proj-${Math.random().toString(36).substring(2, 7)}`);
     });
 
+    it('replays the manual duct, organizer and purchase length after a cable edit',async()=>{
+      const cable={id:'test-route',category:'copper',routingStyle:'structured',color:'#00aaaa',
+        from:{rackId:'rack-1',deviceInstanceId:'a',portId:'p1',face:'front'},
+        to:{rackId:'rack-1',deviceInstanceId:'b',portId:'p2',face:'front'}};
+      await storage.forceCheckpoint(baseProject);
+      await storage.logAction('CABLE_ADD',{cable},baseProject);
+      await storage.logAction('CABLE_UPDATE',{cable:{...cable,ductSide:'left',
+        extensions:{studioOrganizer:'org'},purchaseLengthMeters:2}},baseProject);
+      const {project}=await storage.recoverOnStartup(baseProject);
+      expect(project.cables.find(c=>c.id===cable.id)).toMatchObject({
+        ductSide:'left',extensions:{studioOrganizer:'org'},purchaseLengthMeters:2});
+    });
+
     it('logs actions to WAL and performs crash recovery on startup', async () => {
       // 1. Initial checkpoint
       await storage.forceCheckpoint(baseProject);

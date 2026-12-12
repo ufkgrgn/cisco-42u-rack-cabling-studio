@@ -37,6 +37,14 @@ export class RackContainer extends Container {
   private _powerBudget: RackPowerBudget | null = null;
   private _headerTitle: Text | null = null;
 
+  // Sibling of the cable batch in world space. Rack-local render groups have their own transforms.
+  public readonly guideLayer = new Container({eventMode:'none'});
+
+  public override destroy(options?: import('pixi.js').DestroyOptions): void {
+    super.destroy(options);
+    this.guideLayer.destroy({children:true});
+  }
+
   constructor(rack: RackModel) {
     super({
       isRenderGroup: true, // Crucial: isolates GPU batch & transforms!
@@ -57,7 +65,7 @@ export class RackContainer extends Container {
     this.frameGraphics = new Graphics();
     this.railsGraphics = new Graphics();
     this.uSlotsContainer = new Container();
-    this.devicesContainer = new Container();
+    this.devicesContainer = new Container({sortableChildren:true});
     this.badgeContainer = new Container();
     this.highlightGraphics = new Graphics();
 
@@ -116,6 +124,7 @@ export class RackContainer extends Container {
       const topUnit = dev.instance.startU + dev.instance.uHeight - 1;
       const localY = 32 + (this.totalU - topUnit) * 32;
       dev.position.set(53, localY);
+      dev.guide?.position.copyFrom(dev.position);
     }
   }
 
@@ -174,7 +183,7 @@ export class RackContainer extends Container {
         devContainer = undefined;
       }
       if (!devContainer) {
-        devContainer = new DeviceContainer(d, catalogItem);
+        devContainer = new DeviceContainer(d, catalogItem, this.guideLayer);
         devContainer.setActiveFace(this.activeFace);
         this.deviceMap.set(d.instanceId, devContainer);
         this.devicesContainer.addChild(devContainer);
@@ -192,6 +201,7 @@ export class RackContainer extends Container {
 
       if (devContainer.x !== localX || devContainer.y !== localY) {
         devContainer.position.set(localX, localY);
+        devContainer.guide?.position.copyFrom(devContainer.position);
       }
       if (devContainer.currentLOD !== this.currentLOD) {
         devContainer.setLOD(this.currentLOD, false, deferDetailedBuild);

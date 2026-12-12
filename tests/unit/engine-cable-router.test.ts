@@ -302,6 +302,38 @@ describe('routeCablesPacked — Intra-rack structured routing', () => {
     expect(geo.vertexOffsets.byteLength).toBe(geo.vertexOffsets.buffer.byteLength);
   });
 
+  it('keeps D-ring leads vertical until the single bend into the channel', () => {
+    const a = makeRackEndpoint(0, 25, 0.4);
+    const b = makeRackEndpoint(0, 23, 0.6);
+    const row = a.y + 32;
+    const points = getCableVertices(routeCablesPacked({
+      endpointsByKey: {a,b},
+      cables: [{id:'vertical',fromKey:'a',toKey:'b',category:'copper',color:'#00ff00',
+        routingStyle:'structured',organizerYs:[row,row+5],viaSideDuct:true}],
+    }),0);
+    for (const p of points) {
+      if (p.y < row-10) expect(p.x).toBe(a.x);
+      if (p.y > row+15) expect(p.x).toBe(b.x);
+    }
+  });
+
+  it('crosses both guide rows before rising to the inter-rack tray', () => {
+    const a = makeRackEndpoint(0, 25, 0.4);
+    const b = makeRackEndpoint(1, 18, 0.6);
+    a.guideY = a.y + 32;
+    b.guideY = b.y - 32;
+    const points = getCableVertices(routeCablesPacked({
+      endpointsByKey: {a,b},
+      cables: [{id:'guided',fromKey:'a',toKey:'b',category:'copper',color:'#00ff00',routingStyle:'structured'}],
+    }),0);
+    for (const ep of [a,b]) {
+      expect(points.some((p,i) => p.y === ep.guideY && points[i+1]?.y === ep.guideY &&
+        Math.abs(points[i+1]!.x-p.x)>100)).toBe(true);
+    }
+    expect(points[0]).toEqual({x:a.x,y:a.y});
+    expect(points.at(-1)).toEqual({x:b.x,y:b.y});
+  });
+
   it('handles same-U structured routing, organizer channels, and non-finite coordinates safely', () => {
     const epA = makeRackEndpoint(0, 20, 0.15);
     const epB = makeRackEndpoint(0, 20, 0.35);

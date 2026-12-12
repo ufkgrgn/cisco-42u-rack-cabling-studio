@@ -21,6 +21,7 @@ export class DragGhost extends Container {
     this._bg = new Graphics();
     this._label = new Text({
       text: '',
+      resolution: 3,
       style: { fill: 0xffffff, fontSize: 11, fontFamily: 'monospace', fontWeight: 'bold' },
     });
     this._label.position.set(16, 8);
@@ -29,13 +30,20 @@ export class DragGhost extends Container {
     this.addChild(this._label);
   }
 
+  private lastVisual = '';
+
   public updateVisuals(params: {
     catalogId: string;
     uHeight: number;
     isValid: boolean;
     snappedU?: number;
+    originU?: number;
     reason?: string;
   }): void {
+    const key = [params.catalogId, params.uHeight, params.originU, params.snappedU, params.reason, params.isValid].join('|');
+    if (key === this.lastVisual) return;
+    this.lastVisual = key;
+    const origin = params.originU ? 'U' + params.originU + ' → ' : '';
     this.isValid = params.isValid;
     this.reason = params.reason ?? '';
     this._width = 528;
@@ -43,19 +51,19 @@ export class DragGhost extends Container {
     this._bg.clear();
 
     if (params.isValid && params.snappedU !== undefined) {
-      // Cyan glow highlight for valid slot snap
+      // Green highlight for valid slot snap
       this._bg
         .roundRect(0, 0, this._width, this._height, 3)
-        .fill({ color: 0x0284c7, alpha: 0.45 })
-        .stroke({ color: 0x38bdf8, width: 2 });
+        .fill({ color: 0x046e51, alpha: 0.45 })
+        .stroke({ color: 0x4fedb2, width: 2 });
 
       const uRange =
         params.uHeight > 1
           ? `U${params.snappedU}-U${params.snappedU + params.uHeight - 1}`
           : `U${params.snappedU}`;
 
-      this._label.text = `✓ SNAP ${uRange} | ${params.catalogId}`;
-      this._label.style.fill = 0x38bdf8;
+      this._label.text = `✓ ${origin}${uRange} | ${params.catalogId}`;
+      this._label.style.fill = 0x92ffce;
     } else {
       // Crimson red tint for collision / invalid bounds
       this._bg
@@ -63,10 +71,14 @@ export class DragGhost extends Container {
         .fill({ color: 0xef4444, alpha: 0.45 })
         .stroke({ color: 0xf87171, width: 2 });
 
-      this._label.text = `✗ ${params.reason || 'CONFLICT'} | ${params.catalogId}`;
+      this._label.text = `✗ ${params.snappedU ? origin + "U" + params.snappedU + " · " : ""}${params.reason || 'CONFLICT'} | ${params.catalogId}`;
       this._label.style.fill = 0xf87171;
     }
 
+    this._label.scale.set(1);
+    this._bg.roundRect(9,(this._height-20)/2,Math.min(510,this._label.width+15),20,4)
+      .fill({color:0x08121c,alpha:.96});
+    this._label.scale.set(Math.min(1,490/Math.max(1,this._label.getLocalBounds().width)));
     this._label.position.set(16, Math.max(0, (this._height - 14) / 2));
   }
 
@@ -75,6 +87,7 @@ export class DragGhost extends Container {
   }
 
   public hide(): void {
+    this.lastVisual = '';
     this.visible = false;
     this.isValid = false;
     this.reason = '';

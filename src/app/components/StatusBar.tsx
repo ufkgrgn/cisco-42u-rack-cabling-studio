@@ -17,7 +17,8 @@ export const StatusBar: React.FC<{ persistenceStatus: PersistenceStatus }> = ({ 
   const project = useProjectStore((s) => s.project);
   const rack = project.racks.find(r => r.id === project.activeRackId);
   const power = React.useMemo(() => rack && calculateRackPowerBudget(rack, id => getCatalogItem(id) ?? project.customCatalog[id]), [rack, project.customCatalog]);
-  const { lastAction } = useHistoryStore();
+  const lastAction = useHistoryStore(s => s.lastAction);
+  const actionName = useHistoryStore(s => s.undoStack.at(-1)?.name);
 
   const totalDevices = project.racks.reduce((acc, r) => acc + r.devices.length, 0);
   const SaveIcon = persistenceStatus === 'saved' ? CheckCircle2 : persistenceStatus === 'unavailable' ? AlertCircle : Clock;
@@ -42,18 +43,19 @@ export const StatusBar: React.FC<{ persistenceStatus: PersistenceStatus }> = ({ 
 
         {lastAction && (
           <div
-            className="hidden sm:flex items-center gap-1 border-l pl-3 truncate"
+            title={lastAction}
+            className="hidden lg:flex items-center gap-2 border-l pl-3 truncate"
             style={{ borderColor: 'var(--border-color)', color: 'var(--text-muted)' }}
           >
             <History className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />
             <span className="truncate">
-              Action: <b style={{ color: 'var(--text-primary)' }}>{lastAction}</b>
+              {actionName ?? lastAction}
             </span>
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-3 lg:gap-4 font-mono shrink-0">
+      <div className="flex items-center gap-3 lg:gap-4 tabular-nums shrink-0">
         <span>
           Racks: <b style={{ color: 'var(--text-primary)' }}>{project.racks.length}</b>
         </span>

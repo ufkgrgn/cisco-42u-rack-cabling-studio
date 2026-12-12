@@ -29,15 +29,18 @@ export function PortReadout({ep, engine, host}: {
   const other = cable && endpointTitle(matches(cable.from) ? cable.to : cable.from,indexes);
   const length = cable && (cable.lengthMeters || engine.sceneGraph?.cableBatchRenderer.routedLength(cable.id));
   const left = Math.max(8,Math.min(host.clientWidth - 278,x-135));
-  const above = y > 135;
+  const gap = Math.min(46,Math.max(22,engine.camera.zoom * 8));
+  const above = y > 120 + gap;
   return (
-    <div role="tooltip" className="port-readout" style={{left,top:y+(above?-20:20),transform:above?'translateY(-100%)':undefined}}>
+    <div role="tooltip" className="port-readout" style={{left,top:y+(above?-gap:gap),transform:above?'translateY(-100%)':undefined}}>
       <strong>{title.model} / {title.port}</strong>
       {other && cable ? <>
         <span>{other.model} · {other.port}</span>
-        <span className="flex gap-2 items-center capitalize">
-          <i style={{background:cable.color}}/>{cable.id} · {cable.category}
-          {length ? ' · '+(cable.lengthMeters?'':'≈ ')+Number(length.toFixed(2))+' m' : ''}
+        <span className="flex gap-2 items-center">
+          <i style={{background:cable.color}}/>
+          <span className="truncate" title={cable.id}>{cable.id}</span>
+          <span className="capitalize">{cable.category}</span>
+          {length ? <span className="whitespace-nowrap ml-auto">{!cable.lengthMeters && '≈ '}{Number(length.toFixed(2))} m</span> : null}
         </span>
       </> : <span>{point.type} · Free</span>}
     </div>

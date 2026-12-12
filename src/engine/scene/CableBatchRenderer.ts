@@ -8,7 +8,9 @@
 // ============================================================================
 
 import { Container, DestroyOptions, Graphics } from 'pixi.js';
-import { drawCableFinish } from './CableFinish';
+import { CableSleeve } from './CableSleeve';
+import type { CableAppearance } from './CableAppearance';
+import { drawCableJackets, drawCablePlugs } from './CableFinish';
 import { LODTier } from './types';
 
 /**
@@ -33,6 +35,8 @@ export interface CableRenderBatchData {
   categoryCodes: Uint8Array;
   cableIds: string[];
   rackIds: string[];
+  continuations?: Set<number>;
+  appearance?: (id:string)=>CableAppearance|undefined;
 }
 
 export interface CableViewportBounds {
@@ -112,10 +116,20 @@ export class CableBatchRenderer extends Container {
   public readonly batchLayer: Container;
   public readonly overlayGraphics: Graphics;
 
+  private sleeve?:CableSleeve;
+  private sleeveTarget?:{index:number;caption:string};
   private pendingFinish = false;
 
   public hasPendingFinish(): boolean {
     return this.pendingFinish;
+  }
+
+  private filter?: ReadonlySet<string>;
+
+  public setFilter(ids?: ReadonlySet<string>): void {
+    if (this.filter === ids) return;
+    this.filter = ids;
+    if (this._data) this.setGeometry(this._data);
   }
 
   private _data: CableRenderBatchData | null = null;
@@ -123,7 +137,7 @@ export class CableBatchRenderer extends Container {
   private _batches = new Map<string, RackCableBatch>();
   public routedLength(id: string): number | undefined {
     const idx = this._cableIndexById.get(id);
-    return idx === undefined ? undefined : this._data?.lengthMeters[idx];
+    return idx === undefined || this._data?.continuations?.has(idx) ? undefined : this._data?.lengthMeters[idx];
   }
 
   private circuit: readonly string[] = [];
@@ -147,7 +161,7 @@ export class CableBatchRenderer extends Container {
   private _totalCables = 0;
   private _buildGeneration = 0;
 
-  constructor() {
+  constructor(private readonly markerLayer?: Container) {
     super();
     this.label = 'CableBatchRenderer';
 
@@ -210,6 +224,7 @@ export class CableBatchRenderer extends Container {
    * by stroke color & width class to minimize WebGL/WebGPU draw calls.
    */
   public setGeometry(data: CableRenderBatchData | null): void {
+    this.hideSleeve();
     this._clearBatches();
     this._data = data;
     this._buildGeneration += 1;
@@ -248,6 +263,7 @@ export class CableBatchRenderer extends Container {
       }
 
       this._cableIndexById.set(cableId, i);
+      if (this.filter && !this.filter.has(cableId)) continue;
       this._totalCables += 1;
 
       const rackId = rackIds[i] || INTER_RACK_KEY;
@@ -406,6 +422,7 @@ export class CableBatchRenderer extends Container {
    */
   public updateViewport(bounds: CableViewportBounds, lodTier: LODTier, budgetMs = 2): void {
     this._lastViewport = bounds;
+    if (this.sleeveTarget && this._data) this.sleeve?.place(this._data,this.sleeveTarget.index,this.sleeveTarget.caption,bounds);
     if (this._currentLOD !== lodTier) {
       this._currentLOD = lodTier;
       this._applyLODVisuals(lodTier);
@@ -454,6 +471,7 @@ export class CableBatchRenderer extends Container {
    * Releases all GPU Graphics resources and clears internal buffers cleanly.
    */
   public override destroy(options?: DestroyOptions): void {
+    this.sleeve?.destroy({children:true});
     this._clearBatches();
     this._data = null;
     this._lastViewport = null;
@@ -483,19 +501,22 @@ export class CableBatchRenderer extends Container {
 
   private _applyLODVisuals(lodTier: LODTier): void {
     const alpha = LOD_ALPHA[lodTier];
-    this.batchLayer.alpha = alpha * this.density * (this._selectedCableId ? 0.18 : 1);
+    this.batchLayer.alpha = alpha * this.density * (this._selectedCableId && !this.filter ? 0.18 : 1);
     // Keep highlight overlay crisp at all zoom levels
     this.overlayGraphics.alpha = 1.0;
   }
 
   private *buildFinish(batch: RackCableBatch, finish: Graphics, data: CableRenderBatchData): Generator<void> {
-    let remaining = batch.cableCount;
-    for (const [key, ids] of batch.buckets) {
-      for (let i=0; i<ids.length; i+=8) {
-        const group = ids.length <= 8 ? ids : ids.slice(i,i+8);
-        drawCableFinish(finish, data, group, Math.floor(key / 4), getStrokeWidthForClass(key % 4));
-        remaining -= group.length;
-        if (remaining > 0) yield;
+    // Crossing jackets must not paint over plugs on a neighboring row.
+    let remaining = batch.cableCount*2;
+    for (const draw of [drawCableJackets,drawCablePlugs]) {
+      for (const [key, ids] of batch.buckets) {
+        for (let i=0; i<ids.length; i+=8) {
+          const group = ids.length <= 8 ? ids : ids.slice(i,i+8);
+          draw(finish, data, group, Math.floor(key / 4), getStrokeWidthForClass(key % 4));
+          remaining -= group.length;
+          if (remaining > 0) yield;
+        }
       }
     }
   }
@@ -532,7 +553,13 @@ export class CableBatchRenderer extends Container {
     }
   }
 
+  private hideSleeve() {
+    if (this.sleeve) this.sleeve.visible=false;
+    this.sleeveTarget=undefined;
+  }
+
   private _renderHighlightOverlay(): void {
+    this.hideSleeve();
     const overlay = this.overlayGraphics;
     if (overlay.destroyed) return;
     overlay.clear();
@@ -551,12 +578,22 @@ export class CableBatchRenderer extends Container {
       }
       this._drawOverlayCable(selectedId, true);
     }
+    const target=hoveredId ?? selectedId;
+    if (target && this._currentLOD===LODTier.DETAILED && (!this.filter || this.filter.has(target))) {
+      const index=this._cableIndexById.get(target);
+      if (index===undefined) return;
+      const caption=this._data.appearance?.(target)?.caption ?? target;
+      this.sleeveTarget={index,caption};
+      this.sleeve ??= (this.markerLayer ?? this).addChild(new CableSleeve());
+      this.sleeve.place(this._data,index,caption,this._lastViewport);
+    }
   }
 
   private _drawOverlayCable(cableId: string, isSelected: boolean): void {
     const data = this._data;
     if (!data) return;
 
+    if (this.filter && !this.filter.has(cableId)) return;
     const idx = this._cableIndexById.get(cableId);
     if (idx === undefined) return;
 
@@ -572,17 +609,25 @@ export class CableBatchRenderer extends Container {
     const baseWidth = getStrokeWidthForClass(getWidthClassForCategory(categoryCode));
     const startFloat = vOffset * 2;
     const overlay = this.overlayGraphics;
+    const ends = data.continuations?.has(idx) ? [startFloat] : [startFloat,startFloat+(vCount-1)*2];
 
-    for (const offset of [startFloat, startFloat + (vCount - 1) * 2]) {
+    if (this._currentLOD === LODTier.DETAILED) {
+      // Keep the plug and adjacent row visible at inspection zoom.
+      drawCableJackets(overlay,data,[idx],color,baseWidth + (isSelected ? .65 : .3));
+      drawCablePlugs(overlay,data,[idx],color);
+      for (const offset of ends) {
+        overlay.roundRect(vertices[offset]!-4.9,vertices[offset+1]!-4.1,9.8,8.2,1.1)
+          .stroke({color:isSelected ? 0x42ddff : 0xc6f2ff,width:.7});
+      }
+      return;
+    }
+
+    for (const offset of ends) {
       overlay.circle(vertices[offset]!, vertices[offset + 1]!, 6)
         .fill({ color: 0x101318 }).stroke({ color: 0x77ddff, width: 1.6 });
       overlay.circle(vertices[offset]!, vertices[offset + 1]!, 3).fill({ color });
     }
 
-    if (this._currentLOD === LODTier.DETAILED) {
-      drawCableFinish(overlay,data,[idx],color,baseWidth + (isSelected ? 1.1 : .5));
-      return;
-    }
 
     const tracePolyline = (): void => {
       overlay.moveTo(vertices[startFloat]!, vertices[startFloat + 1]!);
