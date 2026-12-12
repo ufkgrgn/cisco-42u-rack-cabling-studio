@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PREVIEW_PORT = 4179;
 const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}/studio.html`;
+const BUILD_DIR = path.resolve(ROOT_DIR, process.env.RACK_STUDIO_BUILD_DIR || 'dist');
 
 async function waitForServer(url, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
@@ -35,7 +36,7 @@ async function launchBrowser() {
   let lastErr;
   for (const opts of launchAttempts) {
     try {
-      return await chromium.launch(opts);
+      return await chromium.launch({ ...opts, args: ['--enable-unsafe-swiftshader'] });
     } catch (err) {
       lastErr = err;
     }
@@ -153,6 +154,15 @@ async function runDesktopE2E(browser) {
     const canvasBox = await page.locator('[data-testid="studio-canvas"]').boundingBox();
     assert.ok(canvasBox && canvasBox.width > 300 && canvasBox.height > 300, 'Desktop canvas has non-zero bounds');
 
+    assert.ok(canvasBox.width >= 1440 * 0.7);
+    await page.getByTestId('sidebar-tab-catalog').click();
+    const deviceSearch = page.locator('input[placeholder*="Donanım ara"]');
+    await deviceSearch.fill('Nexus');
+    await page.locator('.switch-preview').first().click();
+    await page.locator('dialog[open] canvas').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('dialog[open]').waitFor({state:'hidden'});
+    await deviceSearch.fill('');
     // Mount a device from catalog
     const mountBtn = page.locator('[data-device-id] button:has-text("Mount")').first();
     await mountBtn.waitFor({ state: 'visible' });
@@ -168,7 +178,7 @@ async function runDesktopE2E(browser) {
     await paletteDialog.waitFor({ state: 'hidden' });
 
     // Open NetBox YAML modal & import sample Cisco YAML
-    await page.click('[data-testid="header-netbox-import-btn"]');
+    await page.getByRole('button', { name: 'NetBox YAML', exact: true }).click();
     const netboxDialog = page.locator('[role="dialog"][aria-label="Import NetBox Device Type"]');
     await netboxDialog.waitFor({ state: 'visible' });
     await netboxDialog.locator('button:has-text("Load Sample")').click();
@@ -192,6 +202,44 @@ async function runDesktopE2E(browser) {
     await page.click('[data-testid="sidebar-tab-inspector"]');
     await page.waitForSelector('[data-testid="contextual-inspector"]');
     await page.waitForSelector('[data-testid="device-inspector"]');
+
+    await page.getByRole('button', {name:'Cabling', exact:true}).click();
+    await page.getByLabel('Cable opacity').fill('35');
+    await page.getByRole('button', {name:'Analysis', exact:true}).click();
+    await page.getByText(/Device power/).waitFor();
+    await page.getByRole('button', {name:'Layout', exact:true}).click();
+    await page.getByLabel('Fit to Screen').click();
+    // Toggle 3D Viewport in Desktop and verify lazy 3D UI/controls mount cleanly alongside Inspector
+    await page.click('[data-testid="toolbar-mode-3d"]');
+    await page.waitForSelector('[data-testid="studio-viewport-3d"]', { timeout: 15_000 });
+    await page.waitForSelector('[data-testid="viewer3d-controls-hud"]');
+    await page.waitForSelector('[data-testid="studio-viewport-3d"][data-viewer-status="ready"]', { timeout: 15_000 });
+    await page.waitForSelector('[data-testid="desktop-right-rail"]');
+    await page.click('[data-testid="viewer3d-doors-toggle"]');
+    await page.click('[data-testid="viewer3d-preset-front"]');
+
+    // Switch back to 2D Viewport cleanly
+    const presentation = page.getByLabel('Presentation mode');
+    await presentation.click();
+    assert.equal(await presentation.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Escape');
+    await page.locator('[aria-label="Presentation mode"][aria-pressed="false"]').waitFor();
+    await page.click('[data-testid="toolbar-mode-2d"]');
+    await page.waitForSelector('[data-testid="studio-viewport"][data-engine-status="ready"]', {
+      timeout: 15_000,
+    });
+
+    const legacyFixture = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'tests/fixtures/product/project-rich-v1.json')));
+    await page.locator('[data-testid="shared-project-import-input"]').setInputFiles({
+      name: 'project-rich-v1.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(legacyFixture)),
+    });
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
+    await page.getByText('Saved on this device', { exact: true }).waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
+    await page.getByText('Saved on this device', { exact: true }).waitFor();
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -319,13 +367,13 @@ async function runMobileE2E(browser) {
 }
 
 async function main() {
-  const distStudioHtml = path.join(ROOT_DIR, 'dist', 'studio.html');
+  const distStudioHtml = path.join(BUILD_DIR, 'studio.html');
   assert.ok(fs.existsSync(distStudioHtml), 'dist/studio.html must exist before running E2E verification (run vite build first)');
 
   const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
   const previewProc = spawn(
     process.execPath,
-    [viteBin, 'preview', '--port', String(PREVIEW_PORT), '--strictPort', '--host', '127.0.0.1'],
+    [viteBin, 'preview', '--outDir', BUILD_DIR, '--port', String(PREVIEW_PORT), '--strictPort', '--host', '127.0.0.1'],
     { cwd: ROOT_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
   );
 

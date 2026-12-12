@@ -38,6 +38,88 @@ vi.mock('../../src/engine/canvas/PixiCanvas', () => {
   return { PixiCanvas: MockPixiCanvas };
 });
 
+vi.mock('../../src/engine/viewer3d/RackViewer3D', () => {
+  class MockRackViewer3D {
+    private doorsOpen = false;
+    private lightingMode: 'studio' | 'datacenter' = 'studio';
+    private renderCount = 1;
+    private readonly onMetrics?: (m: {
+      renderCount: number;
+      drawCalls: number;
+      triangles: number;
+      rackCount: number;
+      deviceCount: number;
+      cableCount: number;
+      depthOverflows: number;
+      idle: boolean;
+    }) => void;
+
+    constructor(opts: {
+      initialLighting?: 'studio' | 'datacenter';
+      initialDoorsOpen?: boolean;
+      onMetrics?: (m: {
+        renderCount: number;
+        drawCalls: number;
+        triangles: number;
+        rackCount: number;
+        deviceCount: number;
+        cableCount: number;
+        depthOverflows: number;
+        idle: boolean;
+      }) => void;
+    }) {
+      this.lightingMode = opts.initialLighting ?? 'studio';
+      this.doorsOpen = Boolean(opts.initialDoorsOpen);
+      this.onMetrics = opts.onMetrics;
+    }
+
+    public getDepthOverflows() {
+      return [];
+    }
+
+    public getMetrics() {
+      return {
+        renderCount: this.renderCount,
+        drawCalls: 4,
+        triangles: 120,
+        rackCount: 1,
+        deviceCount: 0,
+        cableCount: 0,
+        depthOverflows: 0,
+        idle: true,
+      };
+    }
+
+    public setCameraPreset() {
+      this.renderCount += 1;
+      this.onMetrics?.(this.getMetrics());
+    }
+
+    public setDoorsOpen(open: boolean) {
+      this.doorsOpen = open;
+      this.renderCount += 1;
+      this.onMetrics?.(this.getMetrics());
+    }
+
+    public getDoorsOpen() {
+      return this.doorsOpen;
+    }
+
+    public setLightingMode(mode: 'studio' | 'datacenter') {
+      this.lightingMode = mode;
+      this.renderCount += 1;
+      this.onMetrics?.(this.getMetrics());
+    }
+
+    public getLightingMode() {
+      return this.lightingMode;
+    }
+
+    public dispose() {}
+  }
+  return { RackViewer3D: MockRackViewer3D };
+});
+
 import { App } from '../../src/app/App';
 import { Sidebar, type SidebarTab } from '../../src/app/components/Sidebar';
 import { Viewport } from '../../src/app/components/Viewport';
@@ -139,8 +221,17 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
     expect(screen.getByTestId('studio-sidebar')).toBeInTheDocument();
     expect(screen.getByTestId('desktop-right-rail')).toBeInTheDocument();
     expect(screen.getByTestId('contextual-inspector')).toBeInTheDocument();
-    expect(screen.getByTestId('studio-viewport')).toBeInTheDocument();
+    expect(await screen.findByTestId('studio-viewport')).toBeInTheDocument();
 
+    expect(screen.queryByTestId('catalog-drawer')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sidebar-tab-catalog'));
+    expect(screen.getByTestId('catalog-drawer')).toBeInTheDocument();
+    fireEvent.keyDown(window, {key:'Escape'});
+    expect(screen.queryByTestId('catalog-drawer')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name:'Analysis'}));
+    expect(screen.getByText(/Device power/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name:'Cabling'}));
+    expect(screen.getByLabelText('Cable opacity')).toBeInTheDocument();
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(await screen.findByRole('dialog', { name: 'Command Palette' })).toBeInTheDocument();
@@ -272,7 +363,7 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
   });
 
   it('handles Viewport cabling:pending, cabling:validation-error, engine:metrics, cable:select, and port:click', async () => {
-    render(<Viewport />);
+    render(<Viewport metrics />);
 
     await waitFor(() => {
       expect(screen.getByTestId('viewport-metrics-hud')).toBeInTheDocument();
@@ -316,5 +407,47 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
     });
     expect(useSelectionStore.getState().selectedType).toBe('device');
     expect(useSelectionStore.getState().selectedId).toBe('dev-7');
+  });
+
+  it('switches cleanly between 2D and lazy 3D Viewport in DesktopStudioShell via Toolbar and CommandPalette', async () => {
+    mockViewportWidth(1440);
+    render(<App />);
+
+    expect(await screen.findByTestId('studio-viewport')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-viewport-3d')).not.toBeInTheDocument();
+
+    const mode2dBtn = screen.getByTestId('toolbar-mode-2d');
+    const mode3dBtn = screen.getByTestId('toolbar-mode-3d');
+    expect(mode2dBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(mode3dBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Switch to 3D via Toolbar
+    fireEvent.click(mode3dBtn);
+    expect(await screen.findByTestId('studio-viewport-3d')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-viewport')).not.toBeInTheDocument();
+    expect(screen.getByTestId('desktop-right-rail')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-viewport-3d')).toHaveAttribute('data-viewer-status', 'ready');
+    });
+    expect(screen.getByTestId('viewer3d-preset-iso')).toBeInTheDocument();
+    expect(screen.getByTestId('viewer3d-doors-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('viewer3d-lighting-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('viewer3d-metrics-hud')).toHaveTextContent('3D WebGL');
+
+    // Toggle doors and lighting
+    fireEvent.click(screen.getByTestId('viewer3d-doors-toggle'));
+    expect(screen.getByTestId('viewer3d-doors-toggle')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('viewer3d-lighting-toggle'));
+    expect(screen.getByTestId('viewer3d-lighting-toggle')).toHaveTextContent('Veri Merkezi');
+
+    // Switch back to 2D via CommandPalette
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    const toggleViewOption = within(palette).getByText('Toggle 2D / 3D View');
+    fireEvent.click(toggleViewOption);
+
+    expect(await screen.findByTestId('studio-viewport')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-viewport-3d')).not.toBeInTheDocument();
   });
 });

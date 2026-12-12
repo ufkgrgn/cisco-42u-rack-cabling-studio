@@ -15,7 +15,7 @@ import { DeviceCatalogItem } from '../../src/core/types';
 describe('Hardware Catalog Engine (F3.1)', () => {
   beforeEach(() => {
     // Reset custom catalog registry
-    syncCustomCatalog([]);
+    syncCustomCatalog([], false);
   });
 
   it('contains at least 60 authoritative built-in enterprise catalog items', () => {
@@ -73,6 +73,18 @@ describe('Hardware Catalog Engine (F3.1)', () => {
     expect(serverAlias?.name).toContain('R750');
   });
 
+  it('uses original hardware IDs and anchors for projects imported from v1', () => {
+    const modernPorts = getCatalogItem('cisco-isr-4431')?.ports;
+    try {
+      syncCustomCatalog([], true);
+      expect(getCatalogItem('cisco-isr-4431')?.ports).toContainEqual(expect.objectContaining({ id: 'ge0_0_2' }));
+      expect(getCatalogItem('cisco-9300l-24p')?.ports[0]).toMatchObject({ id: 'p1', xPct: 0.38, yPct: 0.36 });
+      expect(getCatalogItem('patch-cat6-48')?.ports).toHaveLength(48);
+    } finally {
+      syncCustomCatalog([], false);
+    }
+    expect(getCatalogItem('cisco-isr-4431')?.ports).toBe(modernPorts);
+  });
 
   it('maintains 100% integrity of CATALOG_ALIASES targets in BUILT_IN_CATALOG', () => {
     const catalogIds = new Set(BUILT_IN_CATALOG.map((item: DeviceCatalogItem) => item.id));
@@ -82,6 +94,15 @@ describe('Hardware Catalog Engine (F3.1)', () => {
         `Alias "${alias}" targets "${targetId}" which is missing in BUILT_IN_CATALOG`,
       ).toBe(true);
     }
+  });
+
+  it('exposes the legacy D-ring organizer in the built-in catalog and search index', () => {
+    const dring = getCatalogItem('organizer-dring-1u');
+    expect(dring).toBeDefined();
+    expect(dring?.category).toBe('organizer');
+    expect(dring?.modelTag).toContain('D-RING');
+    expect(BUILT_IN_CATALOG.some((item) => item.id === 'organizer-dring-1u')).toBe(true);
+    expect(catalogSearchEngine.search('d-ring').some((item) => item.id === 'organizer-dring-1u')).toBe(true);
   });
 
   it('registers and retrieves custom user-defined devices', () => {
@@ -228,5 +249,20 @@ describe('Hardware Catalog Engine (F3.1)', () => {
 
     // Unknown catalog ID returns empty array
     expect(getParametricPorts('non-existent-device')).toEqual([]);
+  });
+});
+
+describe('Cisco switch library', () => {
+  it('lists selectable families with complete front coordinates and distinct catalog ids', () => {
+    const switches = BUILT_IN_CATALOG.filter(item => item.manufacturer === 'Cisco' &&
+      ['switch','compact','fiber-switch'].includes(item.category));
+    expect(new Set(switches.map(item=>item.id)).size).toBe(switches.length);
+    for (const tag of ['C9500-32QC','N9K-C9336C-FX2','CBS350-48P-4G','C9300L-48P-4X']) {
+      expect(switches.some(item=>item.modelTag === tag)).toBe(true);
+    }
+    for (const item of switches) {
+      expect(item.ports.length).toBeGreaterThan(0);
+      expect(item.ports.every(p=>Number.isFinite(p.xPct) && Number.isFinite(p.yPct))).toBe(true);
+    }
   });
 });

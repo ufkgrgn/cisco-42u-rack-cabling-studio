@@ -19,6 +19,8 @@ interface CatalogFilterBarProps {
 const CATEGORIES = [
   { id: 'all', label: 'Tümü' },
   { id: 'switch', label: 'Switch' },
+  { id: 'fiber-switch', label: 'Fiber switch' },
+  { id: 'compact', label: 'Kompakt' },
   { id: 'router', label: 'Router' },
   { id: 'server', label: 'Server' },
   { id: 'patch-panel', label: 'Patch' },
@@ -56,7 +58,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
             className={`px-2 py-0.5 rounded whitespace-nowrap transition ${
               activeCategory === c.id
                 ? 'bg-sky-600 text-white font-medium shadow-sm'
-                : 'bg-[#1f2937] text-gray-300 hover:bg-[#374151]'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[#374151]'
             }`}
           >
             {c.label}
@@ -65,12 +67,12 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
       </div>
 
       {/* Secondary Row: Manufacturer, U-Height, PoE, Favorites */}
-      <div className="flex items-center justify-between gap-1 text-[11px] pt-0.5">
+      <div className="flex items-center flex-wrap gap-1 text-[11px] pt-0.5">
         {/* Manufacturer Select */}
         <select
           value={activeManufacturer}
           onChange={(e) => onSelectManufacturer(e.target.value)}
-          className="bg-[#1f2937] border border-[#374151] rounded px-1.5 py-0.5 text-gray-200 focus:outline-none focus:border-sky-500 text-[10px]"
+          className="bg-[var(--bg-elevated)] border border-[#374151] rounded px-1.5 py-0.5 text-[var(--text-primary)] focus:outline-none focus:border-sky-500 text-[11px]"
         >
           <option value="all">Marka: Tümü</option>
           <option value="cisco">Cisco</option>
@@ -82,17 +84,17 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
         </select>
 
         {/* U Height Select */}
-        <div className="flex items-center gap-0.5 bg-[#161f30] p-0.5 rounded border border-[#232f45]">
-          <span className="text-[10px] text-gray-400 px-1">U:</span>
+        <div className="flex items-center gap-0.5 bg-[var(--bg-surface)] p-0.5 rounded border border-[#232f45]">
+          <span className="text-[11px] text-[var(--text-muted)] px-1">U:</span>
           {U_PRESETS.map((u) => (
             <button
               key={u}
               type="button"
               onClick={() => onSelectU(u)}
-              className={`px-1.5 py-0.5 rounded text-[10px] transition ${
+              className={`px-1.5 py-0.5 rounded text-[11px] transition ${
                 activeU === u
                   ? 'bg-sky-600 text-white font-bold'
-                  : 'text-gray-400 hover:text-white'
+                  : 'text-[var(--text-muted)] hover:text-white'
               }`}
             >
               {u === 'all' ? 'Tümü' : `${u}U`}
@@ -109,7 +111,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
             className={`p-1 rounded border transition ${
               poeOnly
                 ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                : 'bg-[#1f2937] border-gray-700 text-gray-400 hover:text-gray-200'
+                : 'bg-[var(--bg-elevated)] border-gray-700 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Zap className="w-3 h-3" />
@@ -122,7 +124,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
             className={`p-1 rounded border transition ${
               favoritesOnly
                 ? 'bg-yellow-500/20 border-yellow-500 text-yellow-300'
-                : 'bg-[#1f2937] border-gray-700 text-gray-400 hover:text-gray-200'
+                : 'bg-[var(--bg-elevated)] border-gray-700 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Star className="w-3 h-3" />

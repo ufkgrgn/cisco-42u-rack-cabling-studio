@@ -83,6 +83,11 @@ export interface CableRouteItem {
   ductSide?: CableDuctSide;
   /** Optional world-space Y coordinates of horizontal organizers to route through */
   organizerYs?: readonly number[];
+  /**
+   * D-ring organizers must reach the rack side channel even when both organizer
+   * rows are identical. Brush / metal-ring / duct organizers route directly.
+   */
+  viaSideDuct?: boolean;
 }
 
 export interface CableRouteOptions {

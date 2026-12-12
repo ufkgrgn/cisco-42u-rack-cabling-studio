@@ -59,8 +59,8 @@ export class CameraController {
     if (typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver((entries) => {
         if (entries[0]) {
-          this._cachedRect = entries[0].contentRect;
-          this._camera.setViewportSize(entries[0].contentRect.width, entries[0].contentRect.height);
+          // contentRect is relative to the element, wheel and pointer coordinates are viewport-relative.
+          this._updateCachedRect();
         }
       });
       this._resizeObserver.observe(element);

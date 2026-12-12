@@ -415,21 +415,21 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
       {/* Guided 2-Step Quick Patch Form */}
       <form
         onSubmit={handleConnect}
-        className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-3"
+        className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3"
       >
-        <div className="flex items-center gap-2 border-b border-[#374151] pb-2">
-          <Cable className="h-4 w-4 text-[#38bdf8]" />
-          <h2 className="text-sm font-semibold text-white">Hızlı Yama (2 Adım)</h2>
+        <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2">
+          <Cable className="h-4 w-4 text-[var(--accent)]" />
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Hızlı Yama (2 Adım)</h2>
         </div>
 
         {/* Step 1: Source */}
-        <fieldset className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5 space-y-2">
-          <legend className="px-1.5 text-xs font-semibold text-[#38bdf8]">
+        <fieldset className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5 space-y-2">
+          <legend className="px-1.5 text-xs font-semibold text-[var(--accent)]">
             1. Kaynak (Source)
           </legend>
 
           <div className="space-y-1">
-            <label htmlFor="patch-src-rack" className="block text-xs text-gray-400">
+            <label htmlFor="patch-src-rack" className="block text-xs text-[var(--text-muted)]">
               Kaynak Kabin
             </label>
             <select
@@ -437,7 +437,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               aria-label="Kaynak kabin"
               value={srcRack?.id ?? ''}
               onChange={(e) => setSrcRackId(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
             >
               {project.racks.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -448,7 +448,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="patch-src-device" className="block text-xs text-gray-400">
+            <label htmlFor="patch-src-device" className="block text-xs text-[var(--text-muted)]">
               Kaynak Cihaz
             </label>
             <select
@@ -456,7 +456,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               aria-label="Kaynak cihaz"
               value={srcDevice?.instanceId ?? ''}
               onChange={(e) => setSrcDeviceId(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
             >
               {(srcRack?.devices ?? []).length === 0 ? (
                 <option value="">Cihaz yok</option>
@@ -474,7 +474,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="patch-src-port" className="block text-xs text-gray-400">
+            <label htmlFor="patch-src-port" className="block text-xs text-[var(--text-muted)]">
               Kaynak Boş Port
             </label>
             <select
@@ -483,7 +483,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               value={srcPortChoice}
               onChange={(e) => setSrcPortChoice(e.target.value)}
               disabled={srcFreePorts.length === 0}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
             >
               {srcFreePorts.length === 0 ? (
                 <option value="">Boş port yok</option>
@@ -503,13 +503,13 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
         </fieldset>
 
         {/* Step 2: Target + Cable Options */}
-        <fieldset className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5 space-y-2">
+        <fieldset className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5 space-y-2">
           <legend className="px-1.5 text-xs font-semibold text-emerald-400">
             2. Hedef & Kablo (Target)
           </legend>
 
           <div className="space-y-1">
-            <label htmlFor="patch-tgt-rack" className="block text-xs text-gray-400">
+            <label htmlFor="patch-tgt-rack" className="block text-xs text-[var(--text-muted)]">
               Hedef Kabin
             </label>
             <select
@@ -517,7 +517,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               aria-label="Hedef kabin"
               value={tgtRack?.id ?? ''}
               onChange={(e) => setTgtRackId(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
             >
               {project.racks.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -528,7 +528,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="patch-tgt-device" className="block text-xs text-gray-400">
+            <label htmlFor="patch-tgt-device" className="block text-xs text-[var(--text-muted)]">
               Hedef Cihaz
             </label>
             <select
@@ -536,7 +536,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               aria-label="Hedef cihaz"
               value={tgtDevice?.instanceId ?? ''}
               onChange={(e) => setTgtDeviceId(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
             >
               {(tgtRack?.devices ?? []).length === 0 ? (
                 <option value="">Cihaz yok</option>
@@ -554,7 +554,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="patch-tgt-port" className="block text-xs text-gray-400">
+            <label htmlFor="patch-tgt-port" className="block text-xs text-[var(--text-muted)]">
               Hedef Boş Port
             </label>
             <select
@@ -563,7 +563,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               value={tgtPortChoice}
               onChange={(e) => setTgtPortChoice(e.target.value)}
               disabled={tgtFreePorts.length === 0}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
             >
               {tgtFreePorts.length === 0 ? (
                 <option value="">Boş port yok</option>
@@ -583,7 +583,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <div className="space-y-1">
-              <label htmlFor="patch-cable-color" className="block text-xs text-gray-400">
+              <label htmlFor="patch-cable-color" className="block text-xs text-[var(--text-muted)]">
                 Kablo Rengi
               </label>
               <select
@@ -591,7 +591,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
                 aria-label="Kablo rengi"
                 value={cableColor}
                 onChange={(e) => setCableColor(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+                className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
               >
                 {CABLE_COLOR_PRESETS.map((preset) => (
                   <option key={preset.value} value={preset.value}>
@@ -602,7 +602,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="patch-routing-style" className="block text-xs text-gray-400">
+              <label htmlFor="patch-routing-style" className="block text-xs text-[var(--text-muted)]">
                 Güzergah
               </label>
               <select
@@ -612,7 +612,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
                 onChange={(e) =>
                   setRoutingStyle(e.target.value === 'direct' ? 'direct' : 'structured')
                 }
-                className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+                className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
               >
                 <option value="structured">Yapısal Kanal</option>
                 <option value="direct">Doğrudan</option>
@@ -621,7 +621,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="patch-length-meters" className="block text-xs text-gray-400">
+            <label htmlFor="patch-length-meters" className="block text-xs text-[var(--text-muted)]">
               Kablo Uzunluğu (m)
             </label>
             <input
@@ -632,7 +632,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
               aria-label="Kablo uzunluğu"
               value={lengthInput}
               onChange={(e) => setLengthInput(e.target.value)}
-              className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#111827] px-3 font-mono text-sm text-white focus:border-[#049fd9] focus:outline-none"
+              className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 font-mono text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
             />
           </div>
         </fieldset>
@@ -695,7 +695,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
         <button
           type="submit"
           disabled={!validation?.valid}
-          className="w-full min-h-[44px] rounded-xl bg-[#049fd9] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0380b0] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400"
+          className="w-full min-h-[44px] rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[#0380b0] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-[var(--text-muted)]"
         >
           Bağla
         </button>
@@ -704,15 +704,15 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
       {/* Field Observation Capture Card */}
       <form
         onSubmit={handleSaveObservation}
-        className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-3"
+        className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3"
       >
-        <div className="flex items-center gap-2 border-b border-[#374151] pb-2">
+        <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2">
           <ClipboardCheck className="h-4 w-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-white">Saha Gözlem & Not</h2>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Saha Gözlem & Not</h2>
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="obs-device-select" className="block text-xs text-gray-400">
+          <label htmlFor="obs-device-select" className="block text-xs text-[var(--text-muted)]">
             İlgili Cihaz
           </label>
           <select
@@ -720,7 +720,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
             aria-label="Gözlem cihazı"
             value={obsDeviceId}
             onChange={(e) => setObsDeviceId(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+            className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
           >
             {allDevices.length === 0 ? (
               <option value="">Cihaz yok</option>
@@ -735,7 +735,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
         </div>
 
         <div className="space-y-1">
-          <span className="block text-xs text-gray-400">Durum</span>
+          <span className="block text-xs text-[var(--text-muted)]">Durum</span>
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="Gözlem durumu">
             {OBSERVATION_STATUS_OPTIONS.map((opt) => {
               const active = obsStatus === opt.value;
@@ -748,7 +748,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
                   className={`min-h-[44px] rounded-lg border px-2 text-xs font-semibold transition ${
                     active
                       ? opt.badgeClass
-                      : 'border-[#374151] bg-[#0b0f19] text-gray-300'
+                      : 'border-[var(--border-color)] bg-[var(--bg-inset)] text-[var(--text-muted)]'
                   }`}
                 >
                   {opt.label}
@@ -759,7 +759,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="obs-note-input" className="block text-xs text-gray-400">
+          <label htmlFor="obs-note-input" className="block text-xs text-[var(--text-muted)]">
             Saha Notu
           </label>
           <textarea
@@ -769,7 +769,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
             placeholder="Fiziksel port etiketi, kablo hasarı veya doğrulama notu..."
             value={obsNote}
             onChange={(e) => setObsNote(e.target.value)}
-            className="w-full rounded-lg border border-[#374151] bg-[#0b0f19] p-3 text-sm text-white placeholder:text-gray-500 focus:border-[#049fd9] focus:outline-none"
+            className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#049fd9] focus:outline-none"
           />
         </div>
 
@@ -788,14 +788,14 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
 
         <button
           type="submit"
-          className="w-full min-h-[44px] rounded-xl border border-emerald-600/70 bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-600"
+          className="w-full min-h-[44px] rounded-xl border border-emerald-600/70 bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-emerald-600"
         >
           Gözlemi Kaydet
         </button>
 
         {recentObservations.length > 0 && (
-          <div className="space-y-1.5 border-t border-[#374151] pt-2.5">
-            <span className="block text-xs font-medium text-gray-400">
+          <div className="space-y-1.5 border-t border-[var(--border-color)] pt-2.5">
+            <span className="block text-xs font-medium text-[var(--text-muted)]">
               Son Gözlemler ({project.observations?.length ?? 0})
             </span>
             <ul className="space-y-1.5" aria-label="Kaydedilen saha gözlemleri">
@@ -810,19 +810,19 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
                 return (
                   <li
                     key={obs.id}
-                    className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5 text-xs space-y-1"
+                    className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5 text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${statusInfo.badgeClass}`}
+                        className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${statusInfo.badgeClass}`}
                       >
                         {statusInfo.label}
                       </span>
-                      <span className="font-mono text-[10px] text-gray-500">
+                      <span className="font-mono text-xs text-[var(--text-muted)]">
                         {obs.entityRef?.id ?? ''}
                       </span>
                     </div>
-                    {obs.note && <p className="text-gray-200">{obs.note}</p>}
+                    {obs.note && <p className="text-[var(--text-primary)]">{obs.note}</p>}
                   </li>
                 );
               })}

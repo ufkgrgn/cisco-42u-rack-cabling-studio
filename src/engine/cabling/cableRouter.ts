@@ -620,19 +620,32 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       if (orgYs && orgYs.length > 0 && Number.isFinite(orgYs[0]) && Number.isFinite(orgYs[orgYs.length - 1])) {
         const entryY = orgYs[0]!;
         const exitY = orgYs[orgYs.length - 1]!;
-        waypoints[0] = x1;
-        waypoints[1] = y1;
-        waypoints[2] = x1;
-        waypoints[3] = entryY;
-        waypoints[4] = ductX;
-        waypoints[5] = entryY;
-        waypoints[6] = ductX;
-        waypoints[7] = exitY;
-        waypoints[8] = x2;
-        waypoints[9] = exitY;
-        waypoints[10] = x2;
-        waypoints[11] = y2;
-        writer.pushFilletedPolyline(waypoints, 6, cornerRadiusPx, cornerSegments);
+        if (!cable.viaSideDuct && Math.abs(entryY - exitY) < 0.5) {
+          // Direct-type organizer (brush / metal ring / duct): port -> row -> port.
+          waypoints[0] = x1;
+          waypoints[1] = y1;
+          waypoints[2] = x1;
+          waypoints[3] = entryY;
+          waypoints[4] = x2;
+          waypoints[5] = entryY;
+          waypoints[6] = x2;
+          waypoints[7] = y2;
+          writer.pushFilletedPolyline(waypoints, 4, cornerRadiusPx, cornerSegments);
+        } else {
+          waypoints[0] = x1;
+          waypoints[1] = y1;
+          waypoints[2] = x1;
+          waypoints[3] = entryY;
+          waypoints[4] = ductX;
+          waypoints[5] = entryY;
+          waypoints[6] = ductX;
+          waypoints[7] = exitY;
+          waypoints[8] = x2;
+          waypoints[9] = exitY;
+          waypoints[10] = x2;
+          waypoints[11] = y2;
+          writer.pushFilletedPolyline(waypoints, 6, cornerRadiusPx, cornerSegments);
+        }
       } else if (Math.abs(y1 - y2) < 1) {
         // Same-U structured loop via side duct without collinear overlap
         const loopOffset = 8 + (laneIdx % 4) * 3;

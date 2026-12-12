@@ -1,3 +1,4 @@
+import { Search as FieldSearch, ScanLine } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import {
   Cable,
@@ -156,18 +157,18 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
   };
 
   return (
-    <div className="flex h-screen w-full max-w-full flex-col overflow-x-hidden bg-[#0b0f19] text-gray-100 select-none">
+    <div className="flex h-screen w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-inset)] text-[var(--text-primary)] select-none">
       {/* Compact Field Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#374151] bg-[#111827] px-3 py-2">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#049fd9] text-white">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--text-primary)]">
             <Server className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-bold text-white">{project.name}</h1>
+            <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">{project.name}</h1>
             {activeRack && (
-              <div className="flex items-center gap-1.5 text-xs text-gray-300">
-                <span className="inline-block rounded bg-[#1f2937] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#38bdf8]">
+              <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                <span className="inline-block rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-xs font-semibold text-[var(--accent)]">
                   {activeRack.name} · {activeRack.totalU}U
                 </span>
               </div>
@@ -182,7 +183,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
                 type="button"
                 aria-label="Proje içe aktar"
                 onClick={onImportProject}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#374151] bg-[#0b0f19] text-sky-300"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-sky-300"
               >
                 <Upload className="h-4 w-4" />
               </button>
@@ -192,7 +193,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
                 type="button"
                 aria-label="Proje dışa aktar"
                 onClick={onExportProject}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#374151] bg-[#0b0f19] text-emerald-300"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-emerald-300"
               >
                 <Download className="h-4 w-4" />
               </button>
@@ -202,7 +203,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
                 type="button"
                 aria-label="Tema değiştir"
                 onClick={onCycleTheme}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#374151] bg-[#0b0f19] text-amber-300"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-amber-300"
               >
                 <SunMoon className="h-4 w-4" />
               </button>
@@ -218,6 +219,10 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
         aria-labelledby={`mobile-tab-${activeTab}`}
         className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 pb-24"
       >
+        {activeTab === 'racks' && <div className="field-shortcuts">
+          <button onClick={() => {setTraceTarget(null); setActiveTab('trace');}}><FieldSearch size={17}/> Cihaz veya port ara</button>
+          <button onClick={() => setActiveTab('qr')}><ScanLine size={18}/> QR</button>
+        </div>}
         {activeTab === 'racks' && (
           <MobileRackList
             onTracePort={handleTracePort}
@@ -248,7 +253,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
       {/* Fixed 4-Tab Bottom Navigation Bar */}
       <nav
         aria-label="Saha gezinme menüsü"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#374151] bg-[#111827] pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-color)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
       >
         <div
           role="tablist"
@@ -271,8 +276,8 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex min-h-[44px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
                   isActive
-                    ? 'bg-[#049fd9]/15 text-[#38bdf8]'
-                    : 'text-gray-400 hover:text-gray-200'
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Icon className="h-5 w-5" />

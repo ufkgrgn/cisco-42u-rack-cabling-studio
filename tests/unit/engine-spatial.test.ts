@@ -377,6 +377,50 @@ describe('Parametric World Geometry (Headless Node)', () => {
     expect(computePortWorldPositions(rackRect, rearMounted, routerCatalog, 'rear')).toHaveLength(2);
   });
 
+  it('exposes the resolved catalog category on DeviceWorldRect', () => {
+    const swCat = makeSwitchCatalog('sw-cat', 24, 4);
+    const orgCat: DeviceCatalogItem = {
+      id: 'org-cat',
+      name: 'Test Organizer',
+      category: 'organizer',
+      u: 1,
+      manufacturer: 'TestVendor',
+      ports: [],
+    };
+    const dringCat: DeviceCatalogItem = {
+      id: 'organizer-dring-test',
+      name: '1U D-Ring Organizer',
+      category: 'organizer',
+      u: 1,
+      manufacturer: 'TestVendor',
+      modelTag: '1U 5x D-RING ORGANIZER',
+      ports: [],
+    };
+    const racks: RackModel[] = [
+      makeRack('r-1', 42, 0, [
+        { instanceId: 'sw', catalogId: 'sw-cat', rackId: 'r-1', startU: 20, uHeight: 1, face: 'front' },
+        { instanceId: 'org', catalogId: 'org-cat', rackId: 'r-1', startU: 19, uHeight: 1, face: 'front' },
+        { instanceId: 'dring', catalogId: 'organizer-dring-test', rackId: 'r-1', startU: 17, uHeight: 1, face: 'front' },
+        { instanceId: 'ghost', catalogId: 'missing', rackId: 'r-1', startU: 16, uHeight: 1, face: 'front' },
+      ]),
+    ];
+    const idx = buildWorldGeometryIndex(
+      racks,
+      new Map([
+        [swCat.id, swCat],
+        [orgCat.id, orgCat],
+        [dringCat.id, dringCat],
+      ]),
+      'front'
+    );
+    expect(idx.devicesById.get('sw')!.category).toBe('switch');
+    expect(idx.devicesById.get('org')!.category).toBe('organizer');
+    expect(idx.devicesById.get('org')!.organizerMode).toBe('direct');
+    expect(idx.devicesById.get('dring')!.organizerMode).toBe('side');
+    expect(idx.devicesById.get('ghost')!.category).toBeUndefined();
+    expect(idx.devicesById.get('ghost')!.organizerMode).toBeUndefined();
+  });
+
   it('builds WorldGeometryIndex with O(1) lookups and resolves CableEndpoints', () => {
     const swCat = makeSwitchCatalog('sw-24', 24, 4);
     const rtrCat = makeCalibratedRouterCatalog();

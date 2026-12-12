@@ -358,6 +358,63 @@ describe('routeCablesPacked — Intra-rack structured routing', () => {
     const orgPts = getCableVertices(geo, 1);
     expect(orgPts.some((p) => Math.abs(p.y - organizerY) < 0.5)).toBe(true);
   });
+
+  it('routes a shared-organizer cable across the organizer row without a duct detour', () => {
+    const epA = makeRackEndpoint(0, 20, 0.15);
+    const epB = makeRackEndpoint(0, 22, 0.35);
+    const organizerY = makeRackEndpoint(0, 21, 0.25).y;
+
+    const geo = routeCablesPacked({
+      cables: [
+        {
+          id: 'shared-org',
+          fromKey: 'a',
+          toKey: 'b',
+          color: '#22c55e',
+          category: 'copper',
+          routingStyle: 'structured',
+          ductSide: 'left',
+          organizerYs: [organizerY, organizerY],
+        },
+      ],
+      endpointsByKey: { a: epA, b: epB },
+    });
+
+    const pts = getCableVertices(geo, 0);
+    expect(Math.min(...pts.map((p) => p.x))).toBeGreaterThan(LEFT_DUCT_OFFSET + 20);
+    expect(pts.some((p) => Math.abs(p.y - organizerY) < 0.5)).toBe(true);
+    expect(pts[0]!.x).toBeCloseTo(epA.x, 2);
+    expect(pts[pts.length - 1]!.x).toBeCloseTo(epB.x, 2);
+  });
+
+  it('sends a D-ring shared-organizer cable out to the side channel', () => {
+    const epA = makeRackEndpoint(0, 20, 0.15);
+    const epB = makeRackEndpoint(0, 22, 0.35);
+    const organizerY = makeRackEndpoint(0, 21, 0.25).y;
+
+    const geo = routeCablesPacked({
+      cables: [
+        {
+          id: 'dring-org',
+          fromKey: 'a',
+          toKey: 'b',
+          color: '#22c55e',
+          category: 'copper',
+          routingStyle: 'structured',
+          ductSide: 'left',
+          organizerYs: [organizerY, organizerY + 6],
+          viaSideDuct: true,
+        },
+      ],
+      endpointsByKey: { a: epA, b: epB },
+    });
+
+    const pts = getCableVertices(geo, 0);
+    expect(Math.min(...pts.map((p) => p.x))).toBeLessThan(LEFT_DUCT_OFFSET + 20);
+    expect(pts.some((p) => Math.abs(p.y - organizerY) < 0.5)).toBe(true);
+    expect(pts[0]!.x).toBeCloseTo(epA.x, 2);
+    expect(pts[pts.length - 1]!.x).toBeCloseTo(epB.x, 2);
+  });
 });
 
 describe('routeCablesPacked — Inter-rack overhead ladder-tray routing', () => {

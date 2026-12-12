@@ -7,7 +7,7 @@ import { PixiCanvas, buildCableRouteInput } from '../../src/engine/canvas/PixiCa
 import type { CableWorkerClient } from '../../src/engine/cabling/cableWorkerClient';
 import type { PackedCableGeometry } from '../../src/engine/cabling/types';
 import { routeCablesPacked } from '../../src/engine/cabling/cableRouter';
-import { makePortKey } from '../../src/engine/spatial/worldGeometry';
+import { buildWorldGeometryIndex, makePortKey } from '../../src/engine/spatial/worldGeometry';
 import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import { useHistoryStore } from '../../src/core/state/historyStore';
@@ -75,6 +75,29 @@ function createTestCatalog(): Map<string, DeviceCatalogItem> {
           type: 'lc' as const,
           speed: '10G',
         })),
+      },
+    ],
+    [
+      'test-organizer-1u',
+      {
+        id: 'test-organizer-1u',
+        name: 'Test 1U Metal-Ring Organizer',
+        category: 'organizer',
+        u: 1,
+        manufacturer: 'TestVendor',
+        ports: [],
+      },
+    ],
+    [
+      'test-dring-1u',
+      {
+        id: 'organizer-dring-test',
+        name: 'Test 1U D-Ring Organizer',
+        category: 'organizer',
+        u: 1,
+        manufacturer: 'TestVendor',
+        modelTag: '1U 5x D-RING ORGANIZER',
+        ports: [],
       },
     ],
   ]);
@@ -179,6 +202,33 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
   });
 
   describe('PortInteractionController', () => {
+    it('reindexes a moved device across racks while retaining untouched port geometry', () => {
+      const controller = new PortInteractionController({ bridge });
+      const [source] = createTestProject().racks;
+      const destination: RackModel = { ...source!, id: 'rack-2', devices: [] };
+      const untouched: RackModel = { ...source!, id: 'rack-3', devices: [
+        { ...source!.devices[0]!, instanceId: 'stable-sw', rackId: 'rack-3' },
+      ] };
+      const before = controller.rebuildPortIndex([destination, source!, untouched], catalog);
+      const movingPort = makePortKey('sw-1', 'ge1');
+      const stablePort = makePortKey('stable-sw', 'ge1');
+      const oldPort = before.portsByKey.get(movingPort)!;
+      const stable = before.portsByKey.get(stablePort);
+
+      const [device, ...otherDevices] = source!.devices;
+      const after = controller.rebuildPortIndex([
+        { ...destination, devices: [{ ...device!, rackId: destination.id }] },
+        { ...source!, devices: otherDevices },
+        untouched,
+      ], catalog);
+
+      const port = after.portsByKey.get(movingPort)!;
+      expect(after.portsByKey.get(stablePort)).toBe(stable);
+      expect(port.rackId).toBe(destination.id);
+      expect(controller.hasPortAt(oldPort.x, oldPort.y, 1)).toBe(false);
+      expect(controller.hasPortAt(port.x, port.y, 1)).toBe(true);
+      controller.dispose();
+    });
     it('prioritizes O(log N) port hover over cable hover and emits zero duplicate spam', () => {
       const existingCable: CableRun = {
         id: 'cbl-existing-1',
@@ -669,3 +719,90 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
 
 
 
+
+describe('buildCableRouteInput — organizer-aware structured routing', () => {
+  const catalog = createTestCatalog();
+
+  function createOrganizerProject(
+    overrides: Partial<CableRun> = {},
+    orgStartU = 19,
+    swStartU = 18,
+    orgFace: 'front' | 'rear' = 'front',
+    orgCatalogId = 'test-organizer-1u'
+  ): ProjectModel {
+    const project = createTestProject();
+    project.racks[0]!.devices = [
+      { instanceId: 'pp-org', catalogId: 'test-patch-24', rackId: 'rack-1', startU: 20, uHeight: 1, face: 'front' },
+      { instanceId: 'org-1', catalogId: orgCatalogId, rackId: 'rack-1', startU: orgStartU, uHeight: 1, face: orgFace },
+      { instanceId: 'sw-org', catalogId: 'test-switch-24', rackId: 'rack-1', startU: swStartU, uHeight: 1, face: 'front' },
+    ];
+    project.racks[1]!.devices = [];
+    project.cables = [
+      {
+        id: 'cbl-org',
+        from: { rackId: 'rack-1', deviceInstanceId: 'pp-org', portId: 'p1', face: 'front' },
+        to: { rackId: 'rack-1', deviceInstanceId: 'sw-org', portId: 'ge1', face: 'front' },
+        color: '#2563eb',
+        category: 'copper',
+        routingStyle: 'structured',
+        lengthMeters: 1.5,
+        ...overrides,
+      },
+    ];
+    return project;
+  }
+
+  it('passes the shared organizer center Y to both endpoints', () => {
+    const project = createOrganizerProject();
+    const geometry = buildWorldGeometryIndex(project.racks, catalog, 'front');
+    const org = geometry.devicesById.get('org-1')!;
+    const orgY = org.y + org.height / 2;
+    const input = buildCableRouteInput(geometry, project.cables);
+    expect(input.cables[0]!.organizerYs).toEqual([orgY, orgY]);
+    expect(input.cables[0]!.viaSideDuct).toBe(false);
+  });
+
+  it('sends D-ring organizer cables to the rack side channel', () => {
+    const project = createOrganizerProject({}, 19, 18, 'front', 'test-dring-1u');
+    const geometry = buildWorldGeometryIndex(project.racks, catalog, 'front');
+    const org = geometry.devicesById.get('org-1')!;
+    const orgY = org.y + org.height / 2;
+    const input = buildCableRouteInput(geometry, project.cables);
+    const ys = input.cables[0]!.organizerYs!;
+    expect(Math.abs(ys[0]! - orgY)).toBeLessThan(0.5);
+    expect(Math.abs(ys[1]! - orgY)).toBeLessThanOrEqual(10);
+    expect(ys[1]).not.toBe(ys[0]);
+    expect(input.cables[0]!.viaSideDuct).toBe(true);
+  });
+
+  it('leaves direct routing and unmatched organizers on the existing path', () => {
+    const direct = createOrganizerProject({ routingStyle: 'direct' });
+    const directGeometry = buildWorldGeometryIndex(direct.racks, catalog, 'front');
+    expect(buildCableRouteInput(directGeometry, direct.cables).cables[0]!.organizerYs).toBeUndefined();
+
+    const far = createOrganizerProject({}, 10, 18);
+    const farGeometry = buildWorldGeometryIndex(far.racks, catalog, 'front');
+    const farOrg = farGeometry.devicesById.get('org-1')!;
+    const farYs = buildCableRouteInput(farGeometry, far.cables).cables[0]!.organizerYs!;
+    expect(farYs).toBeDefined();
+    expect(farYs).not.toContain(farOrg.y + farOrg.height / 2);
+  });
+
+  it('ignores organizers mounted on the other face', () => {
+    const project = createOrganizerProject({}, 19, 18, 'rear');
+    const geometry = buildWorldGeometryIndex(project.racks, catalog, 'front');
+    const org = geometry.devicesById.get('org-1')!;
+    const ys = buildCableRouteInput(geometry, project.cables).cables[0]!.organizerYs!;
+    expect(ys).not.toContain(org.y + org.height / 2);
+  });
+
+  it('uses the organizer for one endpoint and the device edge for the other', () => {
+    const project = createOrganizerProject({}, 19, 10);
+    const geometry = buildWorldGeometryIndex(project.racks, catalog, 'front');
+    const org = geometry.devicesById.get('org-1')!;
+    const input = buildCableRouteInput(geometry, project.cables);
+    const ys = input.cables[0]!.organizerYs!;
+    expect(ys[0]).toBe(org.y + org.height / 2);
+    expect(ys[1]).not.toBe(ys[0]);
+  });
+});

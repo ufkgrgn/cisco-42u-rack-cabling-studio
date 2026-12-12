@@ -3,6 +3,7 @@ import {
   Search,
   Server,
   Cpu,
+  Box,
   RotateCcw,
   RotateCw,
   Maximize2,
@@ -31,6 +32,8 @@ export interface CommandPaletteProps {
   onClose: () => void;
   onOpenNetBoxImport?: () => void;
   onSwitchFace?: (face: 'front' | 'rear') => void;
+  renderMode?: '2d' | '3d';
+  onToggleRenderMode?: () => void;
 }
 
 type PaletteCategory = 'Command' | 'Rack' | 'Device';
@@ -59,6 +62,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClose,
   onOpenNetBoxImport,
   onSwitchFace,
+  renderMode = '2d',
+  onToggleRenderMode,
 }) => {
   const project = useProjectStore((s) => s.project);
   const canUndo = useHistoryStore((s) => s.canUndo);
@@ -154,6 +159,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           setCurrentFace(nextFace);
           engineBridge.emit('view:toggle-face', { rackId: activeRackId, face: nextFace });
           onSwitchFace?.(nextFace);
+        },
+      },
+      {
+        id: 'cmd-toggle-render-mode',
+        category: 'Command',
+        title: 'Toggle 2D / 3D View',
+        subtitle: `Switch viewport to ${renderMode === '2d' ? '3D WebGL' : '2D Schematic'} (current: ${renderMode.toUpperCase()})`,
+        keywords: 'toggle 2d 3d view webgl threejs viewport switch',
+        execute: () => {
+          onToggleRenderMode?.();
         },
       },
       {
@@ -256,7 +271,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
 
     return [...commands, ...rackItems, ...deviceItems];
-  }, [project, canUndo, canRedo, theme, currentFace, cycleTheme, onOpenNetBoxImport, onSwitchFace]);
+  }, [project, canUndo, canRedo, theme, currentFace, renderMode, cycleTheme, onOpenNetBoxImport, onSwitchFace, onToggleRenderMode]);
 
   const filteredItems = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -324,6 +339,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         return <Maximize2 className="w-4 h-4 shrink-0" />;
       case 'cmd-toggle-face':
         return <Eye className="w-4 h-4 shrink-0" />;
+      case 'cmd-toggle-render-mode':
+        return <Box className="w-4 h-4 shrink-0" />;
       case 'cmd-cycle-theme':
         return <Palette className="w-4 h-4 shrink-0" />;
       case 'cmd-netbox-import':

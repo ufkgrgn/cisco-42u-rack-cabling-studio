@@ -136,7 +136,8 @@ export class RackContainer extends Container {
 
   public syncDevices(
     devices: RackModel['devices'],
-    catalog: Map<string, DeviceCatalogItem>
+    catalog: Map<string, DeviceCatalogItem>,
+    deferDetailedBuild = false
   ): void {
     const safeDevices = Array.isArray(devices) ? devices : [];
     this._lastDevices = safeDevices;
@@ -155,7 +156,8 @@ export class RackContainer extends Container {
 
     // Add or update devices (reusing existing DeviceContainers on instanceId match)
     for (const d of safeDevices) {
-      const catalogItem = catalog.get(d.catalogId) || {
+      const resolved = catalog.get(d.catalogId);
+      const catalogItem = resolved || {
         id: d.catalogId,
         name: d.catalogId,
         category: 'switch',
@@ -165,6 +167,12 @@ export class RackContainer extends Container {
       };
 
       let devContainer = this.deviceMap.get(d.instanceId);
+      if (devContainer && (devContainer.uHeight !== d.uHeight ||
+        devContainer.instance.catalogId !== d.catalogId || (resolved && resolved !== devContainer.catalogItem))) {
+        this.devicesContainer.removeChild(devContainer);
+        devContainer.destroy({ children: true });
+        devContainer = undefined;
+      }
       if (!devContainer) {
         devContainer = new DeviceContainer(d, catalogItem);
         devContainer.setActiveFace(this.activeFace);
@@ -186,7 +194,7 @@ export class RackContainer extends Container {
         devContainer.position.set(localX, localY);
       }
       if (devContainer.currentLOD !== this.currentLOD) {
-        devContainer.setLOD(this.currentLOD);
+        devContainer.setLOD(this.currentLOD, false, deferDetailedBuild);
       }
     }
 
@@ -226,7 +234,7 @@ export class RackContainer extends Container {
       .stroke({ color: 0x2b394f, width: 2 });
 
     // Top Header
-    g.rect(0, 0, this.rackWidth, 32).fill({ color: 0x1a2333 });
+    g.rect(0, 0, this.rackWidth, 32).fill({ color: 0x26313c });
     // Bottom Plinth
     g.rect(0, this.rackHeight - 32, this.rackWidth, 32).fill({ color: 0x161f2f });
 
@@ -235,7 +243,7 @@ export class RackContainer extends Container {
     if (!this._headerTitle) {
       this._headerTitle = new Text({
         text: titleText,
-        style: { fill: 0x38bdf8, fontSize: 11, fontFamily: 'monospace', fontWeight: 'bold' },
+        style: { fill: 0x86c6ff, fontSize: 15, fontFamily: 'monospace', fontWeight: 'bold' },
       });
       this._headerTitle.position.set(16, 9);
       this.addChild(this._headerTitle);
@@ -251,7 +259,11 @@ export class RackContainer extends Container {
     // Vertical Left & Right Rails
     g.rect(53, 32, 24, this.totalU * 32);
     g.rect(557, 32, 24, this.totalU * 32);
-    g.fill({ color: 0x111722 });
+    g.fill({ color: 0x50565c });
+    for (const x of [53,557]) {
+      g.rect(x,32,1,this.totalU*32).fill(0x848a92);
+      g.rect(x+22,32,2,this.totalU*32).fill(0x272a2e);
+    }
 
     // EIA-310-D standard 3-hole pattern per 1U (Batched into a single fill)
     // Centers at 0.25", 0.875", 1.50" relative to U top (offsets: [4.57, 16.0, 27.43] px)
@@ -263,7 +275,7 @@ export class RackContainer extends Container {
         g.rect(566, yBase + offset - 1.5, 4, 3);
       });
     }
-    g.fill({ color: 0x1e293b });
+    g.fill({ color: 0x06080b });
   }
 
   private renderUSlots(): void {
@@ -282,17 +294,15 @@ export class RackContainer extends Container {
       g.rect(77, slotY, 480, 1);
 
       // U Number Label (on left rail)
-      if (u === 1 || u === this.totalU || u % 5 === 0) {
-        const uLabel = new Text({
-          text: `U${u}`,
-          style: { fill: 0x64748b, fontSize: 9, fontFamily: 'monospace' },
-          resolution: 1,
-        });
-        uLabel.position.set(56, slotY + 11);
-        this.uSlotsContainer.addChild(uLabel);
-      }
+      const uLabel = new Text({
+        text: `U${u}`,
+        style: { fill: 0xd6dde6, fontSize: 10, fontFamily: 'monospace' },
+        resolution: 2,
+      });
+      uLabel.position.set(1, slotY + 9);
+      this.uSlotsContainer.addChild(uLabel);
     }
-    g.fill({ color: 0x161f2c });
+    g.fill({ color: 0x2a333c });
     this.uSlotsContainer.addChildAt(g, 0);
   }
 

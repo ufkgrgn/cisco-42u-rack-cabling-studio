@@ -1,4 +1,5 @@
-import { Application, Container } from 'pixi.js';
+import { traceCircuitFromCable } from '../../core/domain/circuitTrace';
+import { Application, Container, Graphics } from 'pixi.js';
 import { Camera } from '../camera/Camera';
 import { CameraController } from '../camera/CameraController';
 import { SceneGraph, SceneViewportUpdateResult } from '../scene/SceneGraph';
@@ -17,13 +18,16 @@ import type {
 import {
   makePortKey,
   resolveEndpointWorldPoint,
+  type DeviceWorldRect,
   type WorldGeometryIndex,
 } from '../spatial/worldGeometry';
 import { engineBridge } from '../bridge/EngineBridge';
 import { CanvasEngineOptions, EngineStatus, SupportedRendererType } from './types';
 import { RackModel, CableRun, CableEndpoint } from '../../core/types';
-import { SelectionType } from '../../core/state/selectionStore';
+import { SelectionType, useSelectionStore } from '../../core/state/selectionStore';
 import { catalogRegistry } from '../../core/catalog/catalogRegistry';
+import { LODTier } from '../scene/types';
+import type { DeviceContainer } from '../scene/DeviceContainer';
 
 export interface EnginePerformanceMetrics {
   lastFrameMs: number;
@@ -32,6 +36,105 @@ export interface EnginePerformanceMetrics {
   visibleCableBatches: number;
   totalCables: number;
   lodTier: string;
+}
+
+interface OrganizerAnchor {
+  readonly instanceId: string;
+  readonly startU: number;
+  readonly topU: number;
+  readonly centerY: number;
+  readonly face: 'front' | 'rear';
+  readonly mode: 'side' | 'direct';
+}
+
+interface OrganizerIndex {
+  readonly byDeviceId: Map<string, OrganizerAnchor>;
+}
+
+const organizerIndexCache = new WeakMap<WorldGeometryIndex, OrganizerIndex>();
+
+/**
+ * Picks the organizer a device's cables should enter: directly below, then
+ * directly above, then the nearest organizer within 3U. Pure geometry, no DOM.
+ */
+function selectOrganizer(
+  device: DeviceWorldRect,
+  anchors: readonly OrganizerAnchor[]
+): OrganizerAnchor | null {
+  const bottomU = device.startU;
+  const topU = device.startU + device.uHeight - 1;
+  let below: OrganizerAnchor | null = null;
+  let above: OrganizerAnchor | null = null;
+  let nearest: OrganizerAnchor | null = null;
+  let nearestGap = Number.POSITIVE_INFINITY;
+
+  for (const org of anchors) {
+    if (org.face !== device.face) continue;
+    if (!below && org.topU === bottomU - 1) below = org;
+    if (!above && org.startU === topU + 1) above = org;
+    const gap =
+      org.startU > topU
+        ? org.startU - topU - 1
+        : bottomU > org.topU
+          ? bottomU - org.topU - 1
+          : 0;
+    if (gap < nearestGap) {
+      nearestGap = gap;
+      nearest = org;
+    }
+  }
+
+  if (below) return below;
+  if (above) return above;
+  return nearest && nearestGap <= 3 ? nearest : null;
+}
+
+/** Builds (and caches per geometry revision) the organizer lookup for all racks. */
+function getOrganizerIndex(geometry: WorldGeometryIndex): OrganizerIndex {
+  const cached = organizerIndexCache.get(geometry);
+  if (cached) return cached;
+
+  const byRack = new Map<string, OrganizerAnchor[]>();
+  const devicesByRack = new Map<string, DeviceWorldRect[]>();
+
+  for (const device of geometry.devicesById.values()) {
+    let devices = devicesByRack.get(device.rackId);
+    if (!devices) {
+      devices = [];
+      devicesByRack.set(device.rackId, devices);
+    }
+    devices.push(device);
+    if (device.category !== 'organizer') continue;
+
+    let anchors = byRack.get(device.rackId);
+    if (!anchors) {
+      anchors = [];
+      byRack.set(device.rackId, anchors);
+    }
+    anchors.push({
+      instanceId: device.instanceId,
+      startU: device.startU,
+      topU: device.startU + device.uHeight - 1,
+      centerY: device.y + device.height / 2,
+      face: device.face,
+      mode: device.organizerMode ?? 'direct',
+    });
+  }
+
+  const byDeviceId = new Map<string, OrganizerAnchor>();
+  for (const [rackId, devices] of devicesByRack) {
+    const anchors = byRack.get(rackId);
+    if (!anchors || anchors.length === 0) continue;
+    for (const device of devices) {
+      if (device.category === 'organizer') continue;
+      const organizer = selectOrganizer(device, anchors);
+      if (organizer) byDeviceId.set(device.instanceId, organizer);
+    }
+  }
+
+  const index: OrganizerIndex = { byDeviceId };
+  organizerIndexCache.set(geometry, index);
+  return index;
 }
 
 /**
@@ -44,6 +147,7 @@ export function buildCableRouteInput(
 ): CableRouteInput {
   const endpointsByKey: Record<string, CableEndpointGeometry> = {};
   const routeItems: CableRouteItem[] = new Array<CableRouteItem>(cables.length);
+  const organizerIndex = getOrganizerIndex(geometry);
 
   const registerEndpoint = (ep: CableEndpoint): string => {
     const key = makePortKey(ep.deviceInstanceId, ep.portId);
@@ -75,7 +179,41 @@ export function buildCableRouteInput(
     const cable = cables[i]!;
     const fromKey = registerEndpoint(cable.from);
     const toKey = registerEndpoint(cable.to);
+    // Approach the socket from its nearest chassis edge, avoiding a run over the port legends.
+    const a = geometry.devicesById.get(cable.from.deviceInstanceId);
+    const b = geometry.devicesById.get(cable.to.deviceInstanceId);
+    const from = geometry.portsByKey.get(fromKey);
+    const to = geometry.portsByKey.get(toKey);
+    let organizerYs: number[] | undefined;
+    let viaSideDuct = false;
+    if (a && b && from && to && a.rackId === b.rackId && cable.routingStyle === 'structured') {
+      const lane = (i % 3) * 2.5;
+      const fromOrg = organizerIndex.byDeviceId.get(cable.from.deviceInstanceId);
+      const toOrg = organizerIndex.byDeviceId.get(cable.to.deviceInstanceId);
+      let entry = from.y <= a.y + a.height/2 ? a.y - 2 - lane : a.y + a.height + 2 + lane;
+      let exit = to.y <= b.y + b.height/2 ? b.y - 2 - lane : b.y + b.height + 2 + lane;
+      if (fromOrg) entry = fromOrg.centerY;
+      if (toOrg) exit = toOrg.centerY;
+      // shortcut: a 2-3U organizer offset routes straight through the intervening
+      // rows; upgrade to duct-assisted waypoints if that reads badly on dense racks.
+      // A shared organizer is a single routing row; only a D-ring forces the
+      // cable out to the rack side channel before it re-enters the organizer.
+      const sameOrganizer =
+        fromOrg !== undefined && toOrg !== undefined && fromOrg.instanceId === toOrg.instanceId;
+      viaSideDuct = fromOrg?.mode === 'side' || toOrg?.mode === 'side';
+      const bend = to.y <= b.y + b.height / 2 ? -6 : 6;
+      if (sameOrganizer && viaSideDuct) {
+        // D-ring: keep the side trip visible instead of collapsing onto one row.
+        organizerYs = [entry, exit + bend];
+      } else if (sameOrganizer || Math.abs(entry - exit) >= 5) {
+        organizerYs = [entry, exit];
+      } else {
+        organizerYs = [entry, exit + bend];
+      }
+    }
     routeItems[i] = {
+      organizerYs,
+      viaSideDuct,
       id: cable.id,
       fromKey,
       toKey,
@@ -102,6 +240,7 @@ export class PixiCanvas {
   public status: EngineStatus = 'uninitialized';
   public camera: Camera | null = null;
   public cameraController: CameraController | null = null;
+  private studioMode: 'layout' | 'cabling' | 'analysis' = 'layout';
   public sceneGraph: SceneGraph | null = null;
   public dragManager: DragManager | null = null;
   public cableWorkerClient: CableWorkerClient | null = null;
@@ -118,8 +257,6 @@ export class PixiCanvas {
   private _dprListener: (() => void) | null = null;
   private _disconnectBridge: (() => void) | null = null;
   private _unsubEvents: Array<() => void> = [];
-  private _canvasPointerMove: ((e: PointerEvent) => void) | null = null;
-  private _canvasPointerDown: ((e: PointerEvent) => void) | null = null;
   private _cachedCanvasRect: DOMRectReadOnly | null = null;
 
   private _isDirty = true;
@@ -164,6 +301,7 @@ export class PixiCanvas {
         autoDensity: this._options.autoDensity ?? true,
         antialias: this._options.antialias ?? true,
         backgroundColor: this._options.backgroundColor ?? 0x070a10,
+        backgroundAlpha: this._options.backgroundAlpha ?? 1,
         sharedTicker: false,
         autoStart: true,
         resizeTo: undefined, // Managed explicitly via ResizeObserver
@@ -185,6 +323,7 @@ export class PixiCanvas {
         autoDensity: this._options.autoDensity ?? true,
         antialias: this._options.antialias ?? true,
         backgroundColor: this._options.backgroundColor ?? 0x070a10,
+        backgroundAlpha: this._options.backgroundAlpha ?? 1,
         sharedTicker: false,
         autoStart: true,
         resizeTo: undefined,
@@ -211,17 +350,16 @@ export class PixiCanvas {
     this.stage.addChild(this.uiContainer);
 
     // Initialize Camera
-    this.camera = new Camera(this.worldContainer, {
-      width: initialWidth,
-      height: initialHeight,
-    });
+    this.camera = new Camera({ maxZoom: 7 });
+    this.camera.attachContainer(this.worldContainer);
+    this.camera.setViewportSize(initialWidth, initialHeight);
 
     // Initialize CameraController on canvas
     this.cameraController = new CameraController(this.camera, engineBridge);
     this.cameraController.attach(this._options.canvas);
 
     // Initialize DragManager
-    this.dragManager = new DragManager(this.sceneGraph, engineBridge);
+    if (!this._options.readOnly) this.dragManager = new DragManager(this.sceneGraph, engineBridge);
 
     // Initialize Off-Main-Thread Cable Router Client & R-Tree Port/Cable Interaction Controller
     this.cableWorkerClient = new CableWorkerClient();
@@ -252,7 +390,7 @@ export class PixiCanvas {
     }
 
     // Attach Canvas Pointer Listeners for R-Tree Port & Cable Interaction
-    this.setupPointerListeners();
+    if (!this._options.readOnly) this.setupPointerListeners();
 
     // Setup ResizeObserver for responsive layout changes
     this.setupResizeObserver();
@@ -306,40 +444,97 @@ export class PixiCanvas {
       };
     };
 
-    this._canvasPointerMove = (e: PointerEvent): void => {
-      if (
-        this._destroyed ||
-        !this.camera ||
-        !this.portInteraction ||
-        this.dragManager?.state?.isActive
-      ) {
-        return;
+    let gesture: { id: number; x: number; y: number; device?: DeviceContainer; moved: boolean } | undefined;
+    const pickPorts = () => this.studioMode !== 'analysis' && this.sceneGraph?.lodManager.currentTier === LODTier.DETAILED;
+    const deviceAt = (worldX: number, worldY: number) => {
+      const rack = this.sceneGraph?.findRackAt(worldX, 0, worldY, 0);
+      if (!rack) return;
+      const x = worldX - rack.x;
+      const y = worldY - rack.y;
+      for (const device of rack.deviceMap.values()) {
+        if (x >= device.x && x <= device.x + device.widthPx && y >= device.y && y < device.y + device.heightPx) {
+          if (device.instance.face === rack.activeFace) return device;
+        }
       }
-      const local = resolveLocalCoords(e);
-      if (!Number.isFinite(local.x) || !Number.isFinite(local.y)) return;
-      const world = this.camera.screenToWorld(local.x, local.y);
-      this.portInteraction.handlePointerMove(world.x, world.y, this.camera.zoom);
     };
-
-    this._canvasPointerDown = (e: PointerEvent): void => {
-      if (
-        this._destroyed ||
-        e.button !== 0 ||
-        !this.camera ||
-        !this.portInteraction ||
-        this.dragManager?.state?.isActive
-      ) {
+    const onPointerMove = (e: PointerEvent): void => {
+      if (!this.camera || !this.portInteraction) return;
+      const local = resolveLocalCoords(e);
+      const world = this.camera.screenToWorld(local.x, local.y);
+      if (gesture?.id === e.pointerId && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 5) {
+        if (!gesture.moved && gesture.device && !gesture.device.destroyed && this.dragManager) {
+          const { catalogItem, instance } = gesture.device;
+          this.dragManager.startDrag({
+            catalogItem, instanceId: instance.instanceId, sourceRackId: instance.rackId, face: instance.face,
+          });
+        }
+        gesture.moved = true;
+      }
+      if (gesture?.id === e.pointerId && this.dragManager?.state?.isActive) {
+        this.dragManager.handlePointerMove(world.x, world.y);
+        this.markDirty();
         return;
       }
+      if (e.pointerType === 'mouse') this.portInteraction.handlePointerMove(world.x, world.y, this.camera.zoom, pickPorts());
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (gesture && gesture.id !== e.pointerId) {
+        gesture = undefined;
+        this.dragManager?.cancelDrag();
+      }
+      if (!e.isPrimary || e.defaultPrevented || e.button !== 0 || !this.camera || this.dragManager?.state?.isActive) return;
       const local = resolveLocalCoords(e);
-      if (!Number.isFinite(local.x) || !Number.isFinite(local.y)) return;
       const world = this.camera.screenToWorld(local.x, local.y);
-      this.portInteraction.handlePointerDown(world.x, world.y, this.camera.zoom);
+      const overPort = pickPorts() && this.portInteraction?.hasPortAt(world.x, world.y, this.camera.zoom);
+      const device = this.studioMode === 'layout' && e.pointerType === 'mouse' && !overPort && !this.portInteraction?.getPendingConnection()
+        ? deviceAt(world.x, world.y) : undefined;
+      gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, device, moved: false };
+      if (device) canvas.setPointerCapture(e.pointerId);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!gesture || gesture.id !== e.pointerId || !this.camera || !this.portInteraction) return;
+      const { moved } = gesture;
+      gesture = undefined;
+      const local = resolveLocalCoords(e);
+      const world = this.camera.screenToWorld(local.x, local.y);
+      if (this.dragManager?.state?.isActive) {
+        this.dragManager.handlePointerUp(world.x, world.y);
+      } else if (!moved) {
+        const hit = this.portInteraction.handlePointerDown(world.x, world.y, this.camera.zoom, pickPorts());
+        if (hit.action === 'none') {
+          const device = deviceAt(world.x, world.y);
+          const selection = useSelectionStore.getState();
+          if (device) {
+            selection.setActiveRack(device.instance.rackId);
+            selection.select('device', device.instance.instanceId);
+          } else selection.clearSelection();
+        }
+      }
       this.markDirty();
     };
-
-    canvas.addEventListener('pointermove', this._canvasPointerMove);
-    canvas.addEventListener('pointerdown', this._canvasPointerDown);
+    const onPointerCancel = () => {
+      if (!gesture) return;
+      gesture = undefined;
+      this.dragManager?.cancelDrag();
+      this.markDirty();
+    };
+    const events = new AbortController();
+    const ring = new Graphics();
+    this.worldContainer?.addChild(ring);
+    this._unsubEvents.push(engineBridge.on('port:hover', ({endpoint}) => {
+      ring.clear();
+      const point = endpoint && this.portInteraction?.getWorldGeometry()?.portsByKey.get(
+        makePortKey(endpoint.deviceInstanceId, endpoint.portId));
+      if (point) ring.roundRect(point.x-6,point.y-5,12,10,1.5)
+        .stroke({color:0x00d6ff,width:1.1});
+      this.markDirty();
+    }));
+    canvas.addEventListener('pointerleave', () => this.portInteraction?.clearHover(), { signal: events.signal });
+    canvas.addEventListener('pointermove', onPointerMove, { signal: events.signal });
+    canvas.addEventListener('pointerdown', onPointerDown, { signal: events.signal });
+    canvas.addEventListener('pointerup', onPointerUp, { signal: events.signal });
+    canvas.addEventListener('pointercancel', onPointerCancel, { signal: events.signal });
+    this._unsubEvents.push(() => events.abort());
   }
 
   private setupTicker(): void {
@@ -455,8 +650,8 @@ export class PixiCanvas {
   private setupBridge(): void {
     // 1. Transient store subscriptions (Zero-React re-renders)
     this._disconnectBridge = engineBridge.connectEngine({
-      onRacksChanged: (racks: RackModel[]) => {
-        this.syncRacks(racks);
+      onRacksChanged: (racks, catalogChanged) => {
+        this.syncRacks(racks, catalogChanged);
         this.markDirty();
       },
       onCablesChanged: (cables: CableRun[]) => {
@@ -475,16 +670,9 @@ export class PixiCanvas {
     });
 
     // 3. View face toggling event
-    const unsubToggleFace = engineBridge.on('view:toggle-face', ({ rackId, face }) => {
+    const unsubToggleFace = engineBridge.on('view:toggle-face', ({ face }) => {
       if (this.sceneGraph) {
-        if (rackId) {
-          const rackContainer = this.sceneGraph.rackContainers.get(rackId);
-          if (rackContainer) {
-            rackContainer.setActiveFace(face);
-          }
-        } else {
-          this.sceneGraph.setActiveFace(face);
-        }
+        this.sceneGraph.setActiveFace(face);
 
         const project = engineBridge.getProjectState().project;
         if (this.portInteraction && project?.racks) {
@@ -518,16 +706,18 @@ export class PixiCanvas {
 
     // 5. Viewport transform changes (Camera pan/zoom triggers re-render)
     const unsubViewportChange = engineBridge.on('viewport:change', () => {
+      if (!this._options.readOnly) this.portInteraction?.clearHover();
       this.markDirty();
     });
 
     this._unsubEvents.push(unsubFit, unsubToggleFace, unsubDragMove, unsubDragEnd, unsubViewportChange);
   }
 
-  private syncRacks(racks: RackModel[]): void {
+  private syncRacks(racks: RackModel[], catalogChanged: boolean): void {
     if (!this.sceneGraph) return;
-    this.sceneGraph.syncRacks(racks, catalogRegistry);
-    this.portInteraction?.rebuildPortIndex(racks, catalogRegistry, this.sceneGraph.activeFace);
+    this.sceneGraph.syncRacks(racks, catalogRegistry, catalogChanged);
+    if (this.studioMode === 'analysis') this.updatePowerMap();
+    this.portInteraction?.rebuildPortIndex(racks, catalogRegistry, this.sceneGraph.activeFace, catalogChanged);
 
     const cables = engineBridge.getProjectState().project?.cables ?? [];
     this.syncCables(cables);
@@ -571,6 +761,8 @@ export class PixiCanvas {
           return;
         }
         this.sceneGraph.setCableGeometry(packed);
+        const selection = useSelectionStore.getState();
+        if (selection.selectedType === 'cable') this.syncSelection('cable', selection.selectedId);
         this.portInteraction.rebuildCableIndex(packed);
         this.markDirty();
       })
@@ -597,6 +789,10 @@ export class PixiCanvas {
     }
 
     const selectedCableId = type === 'cable' ? id : null;
+    const project = engineBridge.getProjectState().project;
+    this.sceneGraph.cableBatchRenderer.setCircuit(selectedCableId
+      ? traceCircuitFromCable(project, selectedCableId, id => catalogRegistry.get(id)).cableIds
+      : []);
     this.portInteraction?.setSelectedCableId(selectedCableId);
     this.sceneGraph.setCableHighlight(
       this.portInteraction?.getHoveredCableId() ?? null,
@@ -605,18 +801,60 @@ export class PixiCanvas {
     this.markDirty();
   }
 
+  private updatePowerMap(): void {
+    if (!this.sceneGraph) return;
+    for (const rack of this.sceneGraph.rackContainers.values()) {
+      for (const device of rack.deviceMap.values()) device.showPower(this.studioMode === 'analysis');
+    }
+  }
+
+  public setStudioMode(mode: 'layout' | 'cabling' | 'analysis'): void {
+    if (!this.sceneGraph) return;
+    if (mode !== this.studioMode) {
+      this.portInteraction?.clearHover();
+      this.portInteraction?.cancelPending();
+      if (mode === 'cabling' && this.camera && this.camera.scale < 1.02) this.focusActiveRack(true);
+    }
+    this.studioMode = mode;
+    this.updatePowerMap();
+    this.sceneGraph.cableBatchRenderer.setDensity(mode === 'analysis' ? .12 : 1);
+    const {selectedType, selectedId} = useSelectionStore.getState();
+    this.syncSelection(selectedType, selectedId);
+    this.markDirty();
+  }
+
+  public focusActiveRack(preferPorts = false): void {
+    const {selectedType, selectedId} = useSelectionStore.getState();
+    if (this.camera && this.sceneGraph && selectedType === 'device' && selectedId) {
+      for (const rack of this.sceneGraph.rackContainers.values()) {
+        const device = rack.deviceMap.get(selectedId);
+        if (!device) continue;
+        this.camera.fitToBounds(rack.x + device.x, rack.y + device.y, device.widthPx, device.heightPx, 58);
+        this.markDirty();
+        return;
+      }
+    }
+    const id = engineBridge.getProjectState().project.activeRackId;
+    const rack = this.sceneGraph?.rackContainers.get(id);
+    if (!rack || !this.camera) return;
+    const first = preferPorts && Array.from(rack.deviceMap.values())
+      .filter(d => d.instance.face === this.sceneGraph?.activeFace && d.catalogItem.ports.length)
+      .sort((a,b) => a.y - b.y)[0];
+    if (first) this.camera.fitToBounds(rack.x + first.x, rack.y + first.y, first.widthPx, first.heightPx, 58);
+    else this.camera.fitToBounds(rack.x, rack.y, rack.rackWidth, rack.rackHeight, 68);
+    this.markDirty();
+  }
+
   public fitAllRacks(): void {
-    const state = engineBridge.getProjectState();
-    const racks = state.project?.racks || [];
-    if (racks.length === 0 || !this.camera) return;
-
-    const RACK_WIDTH = 634;
-    const RACK_GAP = 120;
-    const totalW = racks.length * (RACK_WIDTH + RACK_GAP) - RACK_GAP;
-    const maxU = Math.max(...racks.map((r) => r.totalU), 42);
-    const totalH = maxU * 32 + 64;
-
-    this.camera.fitToBounds(0, 0, totalW, totalH, 60);
+    if (!this.sceneGraph || !this.camera || !this.sceneGraph.rackContainers.size) return;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const rack of this.sceneGraph.rackContainers.values()) {
+      left = Math.min(left, rack.x);
+      top = Math.min(top, rack.y);
+      right = Math.max(right, rack.x + rack.rackWidth);
+      bottom = Math.max(bottom, rack.y + rack.rackHeight);
+    }
+    this.camera.fitToBounds(left, top, right - left, bottom - top, 68);
     this.markDirty();
   }
 
@@ -632,18 +870,6 @@ export class PixiCanvas {
       this._rafResizeId = null;
     }
 
-    // Remove canvas pointer listeners
-    const canvas = this._options.canvas;
-    if (canvas && typeof canvas.removeEventListener === 'function') {
-      if (this._canvasPointerMove) {
-        canvas.removeEventListener('pointermove', this._canvasPointerMove);
-      }
-      if (this._canvasPointerDown) {
-        canvas.removeEventListener('pointerdown', this._canvasPointerDown);
-      }
-    }
-    this._canvasPointerMove = null;
-    this._canvasPointerDown = null;
     this._cachedCanvasRect = null;
 
     // Disconnect observers & listeners

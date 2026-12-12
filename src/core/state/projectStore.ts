@@ -619,7 +619,7 @@ export const useProjectStore = create<ProjectState>()(
     // Trust boundary: full Zod schema validation on explicit project set
     setProject: (project) => {
       const parsed = ProjectSchemaV3.parse(project);
-      syncCustomCatalog(parsed.customCatalog);
+      syncCustomCatalog(parsed.customCatalog, Object.hasOwn(parsed.legacyExtensions ?? {}, '__v1MetaPresent'));
       set((state) => ({
         project: parsed,
         isDirty: false,
@@ -630,7 +630,7 @@ export const useProjectStore = create<ProjectState>()(
     // Trust boundary: migration + full Zod validation on untrusted external data
     loadProjectFromData: (data) => {
       const migrated = migrateToV3(data);
-      syncCustomCatalog(migrated.customCatalog);
+      syncCustomCatalog(migrated.customCatalog, Object.hasOwn(migrated.legacyExtensions ?? {}, '__v1MetaPresent'));
       set((state) => ({
         project: migrated,
         isDirty: false,
@@ -688,7 +688,7 @@ export const useProjectStore = create<ProjectState>()(
     markSaved: () => set({ isDirty: false }),
 
     reset: () => {
-      syncCustomCatalog({});
+      syncCustomCatalog({}, false);
       set((state) => ({
         project: createFreshDefaultProject(`proj-${Date.now()}`),
         isDirty: false,

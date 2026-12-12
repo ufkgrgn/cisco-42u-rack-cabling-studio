@@ -25,6 +25,7 @@ import {
   type EngineeringIssueSeverity,
   type PowerLoadStatus,
 } from '../../../core/domain';
+import { endpointTitle } from '../PortReadout';
 import { catalogRegistry, getCatalogItem } from '../../../core/catalog/catalogRegistry';
 import { RemoveCableCommand } from '../../../core/history/commands/RemoveCableCommand';
 import { RemoveDeviceCommand } from '../../../core/history/commands/RemoveDeviceCommand';
@@ -43,6 +44,7 @@ import { engineBridge } from '../../../engine/bridge/EngineBridge';
 import { computeDeviceWorldRect, computeRackWorldRect } from '../../../engine/spatial/worldGeometry';
 
 export interface ContextualInspectorProps {
+  analysis?: boolean;
   className?: string;
 }
 
@@ -126,16 +128,16 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   return (
     <div
       data-testid="circuit-trace-result"
-      className="rounded-md border border-[#2a3952] bg-[#0b111d] p-2.5 space-y-2 text-[11px]"
+      className="rounded-md border border-[#2a3952] bg-[var(--bg-inset)] p-2.5 space-y-2 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Route className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-          <span className="font-semibold text-gray-100 truncate">{title}</span>
+          <Route className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+          <span className="font-semibold text-[var(--text-primary)] truncate">{title}</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <span
-            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono uppercase ${TRACE_STATUS_BADGE[trace.status]}`}
+            className={`px-1.5 py-0.5 rounded border text-xs font-mono uppercase ${TRACE_STATUS_BADGE[trace.status]}`}
           >
             {trace.status}
           </span>
@@ -143,7 +145,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="text-[10px] text-gray-400 hover:text-white px-1 cursor-pointer"
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
               aria-label="Close trace"
             >
               ×
@@ -152,7 +154,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-[10px] text-gray-400 font-mono">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
         <span>Hops: {trace.hops.length}</span>
         <span>Length: {trace.totalLengthMeters}m</span>
         {trace.isInterRack && (
@@ -170,17 +172,17 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
                 <li
                   key={`hop-cable-${hop.cableId}-${idx}`}
                   data-testid="circuit-trace-hop"
-                  className="rounded bg-[#141d2e] border border-[#233046] px-2 py-1.5 space-y-0.5"
+                  className="rounded bg-[var(--bg-inset)] border border-[var(--border-color)] px-2 py-1.5 space-y-0.5"
                 >
-                  <div className="flex items-center justify-between text-[10px]">
+                  <div className="flex items-center justify-between text-xs">
                     <span className="font-mono font-semibold text-sky-300">
                       #{idx + 1} Cable {hop.cableId}
                     </span>
-                    <span className="text-gray-400 font-mono">{hop.lengthMeters}m</span>
+                    <span className="text-[var(--text-muted)] font-mono">{hop.lengthMeters}m</span>
                   </div>
-                  <div className="flex items-center gap-1 text-gray-200 flex-wrap">
+                  <div className="flex items-center gap-1 text-[var(--text-primary)] flex-wrap">
                     <span className="truncate">{formatEndpoint(hop.from)}</span>
-                    <ArrowRight className="w-3 h-3 text-gray-500 shrink-0" />
+                    <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                     <span className="truncate">{formatEndpoint(hop.to)}</span>
                   </div>
                 </li>
@@ -197,16 +199,16 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
                 data-testid="circuit-trace-hop"
                 className="rounded bg-[#111927] border border-dashed border-[#2b3b55] px-2 py-1.5 space-y-0.5"
               >
-                <div className="flex items-center justify-between text-[10px]">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-mono text-amber-300">
                     #{idx + 1} Pass-Through ({devLabel})
                   </span>
                 </div>
-                <div className="flex items-center gap-1 text-gray-300 font-mono text-[10px]">
+                <div className="flex items-center gap-1 text-[var(--text-muted)] font-mono text-xs">
                   <span>
                     {hop.fromFace}:{hop.fromPortId}
                   </span>
-                  <ArrowRight className="w-3 h-3 text-gray-500 shrink-0" />
+                  <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                   <span>
                     {hop.toFace}:{hop.toPortId}
                   </span>
@@ -218,12 +220,12 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
       )}
 
       {trace.terminals.length > 0 && (
-        <div className="text-[10px] text-gray-400 space-y-0.5 pt-1 border-t border-[#1e293b]">
-          <div className="font-semibold text-gray-300">Terminals</div>
+        <div className="text-xs text-[var(--text-muted)] space-y-0.5 pt-1 border-t border-[#1e293b]">
+          <div className="font-semibold text-[var(--text-muted)]">Terminals</div>
           {trace.terminals.map((term, idx) => (
             <div key={`${term.deviceInstanceId}-${term.endpoint.portId}-${idx}`} className="truncate">
               {term.deviceLabel || term.deviceInstanceId} · {term.endpoint.face}:{term.endpoint.portId}{' '}
-              <span className="text-gray-500">({term.isActiveDevice ? 'Active' : 'Passive'})</span>
+              <span className="text-[var(--text-muted)]">({term.isActiveDevice ? 'Active' : 'Passive'})</span>
             </div>
           ))}
         </div>
@@ -234,7 +236,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
           {trace.stops.map((stop, idx) => (
             <div
               key={`${stop.code}-${idx}`}
-              className="text-[10px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1"
+              className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1"
             >
               <span className="font-mono font-semibold">{stop.code}:</span> {stop.message}
             </div>
@@ -245,7 +247,24 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   );
 };
 
-export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ className = '' }) => {
+function RackCapacity({rack}: {rack: import('../../../core/types').RackModel}) {
+  const occupied = new Set<number>();
+  for (const device of rack.devices) {
+    if (device.face !== 'front') continue;
+    for (let u = 0; u < device.uHeight; u++) occupied.add(device.startU + u);
+  }
+  return <>
+    <div className="capacity-track" aria-label="Front rack occupancy">
+      {Array.from({length: rack.totalU}, (_, i) => <i key={i} data-filled={occupied.has(i + 1)} />)}
+    </div>
+    <div className="flex justify-between text-xs">
+      <span>Front · {occupied.size} / {rack.totalU}U</span>
+      <span style={{ color: 'var(--status-ok)' }}>{rack.totalU - occupied.size}U free</span>
+    </div>
+  </>;
+}
+
+export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false }) => {
   const project = useProjectStore((s) => s.project);
   const mutateProject = useProjectStore((s) => s.mutate);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
@@ -537,12 +556,12 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
     const devName = resolveDeviceDisplayName(ep.deviceInstanceId, dev, cat);
 
     return (
-      <div className="rounded bg-[#141d2e] border border-[#233046] p-2 space-y-0.5 text-[11px]">
-        <div className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
+      <div className="rounded bg-[var(--bg-inset)] border border-[var(--border-color)] p-2 space-y-0.5 text-xs">
+        <div className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
           {label}
         </div>
-        <div className="font-medium text-gray-100 truncate">{devName}</div>
-        <div className="text-[10px] text-gray-400 font-mono">
+        <div className="font-medium text-[var(--text-primary)] truncate">{devName}</div>
+        <div className="text-xs text-[var(--text-muted)] font-mono">
           {rack?.name ?? ep.rackId} · {ep.face}:{ep.portId}
         </div>
       </div>
@@ -561,14 +580,14 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             {/* Device Header */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-[#38bdf8] font-semibold">
+                <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-[var(--accent)] font-semibold">
                   <Cpu className="w-3.5 h-3.5" />
                   <span>Device Inspector</span>
                 </div>
-                <h3 className="text-sm font-semibold text-white mt-0.5 break-words">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)] mt-0.5 break-words">
                   {selectedDeviceCatalog?.name ?? selectedDevice.catalogId}
                 </h3>
-                <div className="text-[11px] text-gray-400 font-mono">
+                <div className="text-xs text-[var(--text-muted)] font-mono">
                   {selectedDevice.instanceId}
                   {selectedDeviceRack ? ` · ${selectedDeviceRack.name}` : ''}
                 </div>
@@ -576,7 +595,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
               <button
                 type="button"
                 onClick={() => executeCommand(new RemoveDeviceCommand(selectedDevice.instanceId))}
-                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-[11px] font-medium transition cursor-pointer shrink-0"
+                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-xs font-medium transition cursor-pointer shrink-0"
                 title="Remove device from rack"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -586,27 +605,27 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
 
             {/* Placement & Physical Specs */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Position</div>
-                <div className="font-mono font-semibold text-white">
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Position</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   U{selectedDevice.startU}..U{selectedDevice.startU + selectedDevice.uHeight - 1}
                 </div>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Face</div>
-                <div className="font-mono font-semibold text-white capitalize">
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Face</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)] capitalize">
                   {selectedDevice.face}
                 </div>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Power</div>
-                <div className="font-mono font-semibold text-white">
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Power</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0} W
                 </div>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Weight / Depth</div>
-                <div className="font-mono font-semibold text-white">
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Weight / Depth</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedDeviceCatalog?.weightKg !== undefined
                     ? `${selectedDeviceCatalog.weightKg} kg`
                     : '—'}{' '}
@@ -619,13 +638,13 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             </div>
 
             {/* Editable Metadata */}
-            <div className="space-y-2 rounded bg-[#161f30] border border-[#232f45] p-2.5">
-              <div className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
+            <div className="space-y-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2.5">
+              <div className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
                 Metadata
               </div>
               <div className="space-y-1.5">
                 <label className="block">
-                  <span className="text-[11px] text-gray-300 block mb-0.5">Custom Label</span>
+                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">Custom Label</span>
                   <input
                     type="text"
                     aria-label="Custom Label"
@@ -636,13 +655,13 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                         customLabel: e.target.value.length > 0 ? e.target.value : undefined,
                       })
                     }
-                    className="w-full rounded bg-[#0b111d] border border-[#2e3d57] px-2 py-1 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                    className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#38bdf8]"
                   />
                 </label>
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
-                    <span className="text-[11px] text-gray-300 block mb-0.5">Asset Tag</span>
+                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">Asset Tag</span>
                     <input
                       type="text"
                       aria-label="Asset Tag"
@@ -653,11 +672,11 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                           assetTag: e.target.value.length > 0 ? e.target.value : undefined,
                         })
                       }
-                      className="w-full rounded bg-[#0b111d] border border-[#2e3d57] px-2 py-1 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                      className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#38bdf8]"
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] text-gray-300 block mb-0.5">Serial Number</span>
+                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">Serial Number</span>
                     <input
                       type="text"
                       aria-label="Serial Number"
@@ -668,13 +687,13 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                           serialNumber: e.target.value.length > 0 ? e.target.value : undefined,
                         })
                       }
-                      className="w-full rounded bg-[#0b111d] border border-[#2e3d57] px-2 py-1 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                      className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#38bdf8]"
                     />
                   </label>
                 </div>
 
                 <label className="block">
-                  <span className="text-[11px] text-gray-300 block mb-0.5">Notes</span>
+                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">Notes</span>
                   <textarea
                     aria-label="Notes"
                     rows={2}
@@ -685,7 +704,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                         notes: e.target.value.length > 0 ? e.target.value : undefined,
                       })
                     }
-                    className="w-full rounded bg-[#0b111d] border border-[#2e3d57] px-2 py-1 text-xs text-white focus:outline-none focus:border-[#38bdf8] resize-y"
+                    className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#38bdf8] resize-y"
                   />
                 </label>
               </div>
@@ -705,15 +724,15 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             {/* Ports & Occupancy */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
+                <span className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
                   Ports ({selectedDevicePorts.length})
                 </span>
-                <span className="text-[10px] text-gray-400 font-mono">
+                <span className="text-xs text-[var(--text-muted)] font-mono">
                   {selectedDevicePorts.filter((p) => p.attachedCables.length > 0).length} occupied
                 </span>
               </div>
               {selectedDevicePorts.length === 0 ? (
-                <div className="text-[11px] text-gray-500 italic p-2 rounded bg-[#161f30] border border-[#232f45]">
+                <div className="text-xs text-[var(--text-muted)] italic p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)]">
                   No ports defined for this device.
                 </div>
               ) : (
@@ -725,21 +744,21 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                       <div
                         key={`${face}:${port.id}`}
                         data-testid={`inspector-port-${face}-${port.id}`}
-                        className="flex items-center justify-between gap-2 rounded bg-[#161f30] border border-[#232f45] px-2 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] px-2 py-1.5"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-medium text-gray-100 truncate">
+                            <span className="font-mono font-medium text-[var(--text-primary)] truncate">
                               {port.name || port.id}
                             </span>
-                            <span className="text-[10px] uppercase px-1 py-0.2 rounded bg-[#0b111d] text-gray-400 border border-[#232f45]">
+                            <span className="text-xs uppercase px-1 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)]">
                               {port.type}
                             </span>
-                            <span className="text-[10px] text-gray-500">{face}</span>
+                            <span className="text-xs text-[var(--text-muted)]">{face}</span>
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded border font-medium ${
+                              className={`text-xs px-1.5 py-0.2 rounded border font-medium ${
                                 isOccupied
                                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
                                   : 'bg-slate-500/10 text-slate-400 border-slate-600/30'
@@ -748,7 +767,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                               {isOccupied ? 'Occupied' : 'Free'}
                             </span>
                             {firstCable && (
-                              <span className="text-[10px] font-mono text-gray-400 truncate">
+                              <span className="text-xs font-mono text-[var(--text-muted)] truncate">
                                 {firstCable.id}
                               </span>
                             )}
@@ -768,7 +787,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                             })
                           }
                           aria-label={`Trace port ${port.name || port.id}`}
-                          className="px-2 py-1 rounded bg-[#0b111d] hover:bg-[#1e293b] text-[#38bdf8] border border-[#2e3d57] text-[10px] font-medium transition cursor-pointer shrink-0"
+                          className="px-2 py-1 rounded bg-[var(--bg-inset)] hover:bg-[#1e293b] text-[var(--accent)] border border-[#2e3d57] text-xs font-medium transition cursor-pointer shrink-0"
                         >
                           Trace
                         </button>
@@ -784,21 +803,21 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             {/* Cable Header */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-[#38bdf8] font-semibold">
+                <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-[var(--accent)] font-semibold">
                   <Cable className="w-3.5 h-3.5" />
                   <span>Cable Inspector</span>
                 </div>
-                <h3 className="text-sm font-mono font-semibold text-white mt-0.5 break-all">
+                <h3 className="text-sm font-mono font-semibold text-[var(--text-primary)] mt-0.5 break-all">
                   {selectedCable.id}
                 </h3>
-                <div className="text-[11px] text-gray-400 capitalize">
+                <div className="text-xs text-[var(--text-muted)] capitalize">
                   {selectedCable.category} · {selectedCable.routingStyle}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => executeCommand(new RemoveCableCommand(selectedCable.id))}
-                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-[11px] font-medium transition cursor-pointer shrink-0"
+                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-xs font-medium transition cursor-pointer shrink-0"
                 title="Disconnect cable"
               >
                 <Scissors className="w-3.5 h-3.5" />
@@ -806,20 +825,30 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
               </button>
             </div>
 
+            <div className="connection-pair">
+              {[selectedCable.from,selectedCable.to].map((ep,index) => {
+                const title = endpointTitle(ep,indexes);
+                return <button key={index} onClick={() => panToDevice(ep.rackId,ep.deviceInstanceId)}
+                  title={title.model+' / '+title.port}>
+                  <strong>{title.model}</strong>
+                  <span>{title.port}</span>
+                </button>;
+              })}
+            </div>
             {/* Cable Properties */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Category</div>
-                <div className="font-semibold text-white capitalize">{selectedCable.category}</div>
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Category</div>
+                <div className="font-semibold text-[var(--text-primary)] capitalize">{selectedCable.category}</div>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400">Length</div>
-                <div className="font-mono font-semibold text-white">
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)]">Length</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedCable.lengthMeters !== undefined ? `${selectedCable.lengthMeters} m` : 'Auto'}
                 </div>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400 mb-1">Routing Style</div>
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Routing Style</div>
                 <select
                   aria-label="Routing Style"
                   value={selectedCable.routingStyle}
@@ -828,14 +857,14 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                       routingStyle: e.target.value as CableRoutingStyle,
                     })
                   }
-                  className="w-full rounded bg-[#0b111d] border border-[#2e3d57] px-1.5 py-0.5 text-[11px] text-white"
+                  className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-1.5 py-0.5 text-xs text-[var(--text-primary)]"
                 >
                   <option value="structured">Structured</option>
                   <option value="direct">Direct</option>
                 </select>
               </div>
-              <div className="rounded bg-[#161f30] border border-[#232f45] p-2">
-                <div className="text-[10px] text-gray-400 mb-1">Color</div>
+              <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Color</div>
                 <div className="flex items-center gap-1.5">
                   <span
                     className="w-4 h-4 rounded border border-white/20 shrink-0"
@@ -850,7 +879,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                     }
                     className="w-6 h-5 p-0 border-0 bg-transparent cursor-pointer"
                   />
-                  <span className="font-mono text-[10px] text-gray-300 truncate">
+                  <span className="font-mono text-xs text-[var(--text-muted)] truncate">
                     {selectedCable.color}
                   </span>
                 </div>
@@ -895,33 +924,33 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
         ) : (
           <div
             data-testid="inspector-empty-state"
-            className="rounded-md border border-dashed border-[#2c3b52] bg-[#0e1523] p-4 text-center text-gray-400 space-y-1"
+            className="space-y-3 p-1"
           >
-            <Activity className="w-5 h-5 mx-auto text-[#38bdf8]/80" />
-            <div className="font-medium text-gray-200">No Device or Cable Selected</div>
-            <div className="text-[11px] text-gray-500">
-              Select a device or cable in the rack or schedule to inspect details and trace circuits.
+            <div className="flex items-center justify-between">
+              <strong className="truncate text-sm">{activeRack?.name}</strong>
+              <Activity size={16} style={{ color: 'var(--accent)' }} />
             </div>
+            {activeRack && <RackCapacity rack={activeRack} />}
           </div>
         )}
       </div>
 
       {/* Active Rack Engineering Summary */}
-      <div className="p-3 space-y-3" data-testid="engineering-summary">
+      <div className="p-3 space-y-3" style={{ order: analysis ? -1 : 0 }} data-testid="engineering-summary">
         <button
           type="button"
           aria-expanded={isEngineeringOpen}
           onClick={() => setIsEngineeringOpen((prev) => !prev)}
           className="w-full flex items-center justify-between text-left cursor-pointer"
         >
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-200">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
             <Zap className="w-3.5 h-3.5 text-amber-400" />
             <span>Rack Engineering Summary</span>
           </span>
           {isEngineeringOpen ? (
-            <ChevronDown className="w-4 h-4 text-gray-400" />
+            <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-gray-400" />
+            <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
           )}
         </button>
 
@@ -931,15 +960,15 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             {rackPowerBudget && (
               <div
                 data-testid="rack-power-budget"
-                className="rounded-md bg-[#161f30] border border-[#232f45] p-2.5 space-y-2"
+                className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-color)] p-2.5 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-gray-200 truncate">
+                  <span className="font-semibold text-[var(--text-primary)] truncate">
                     {rackPowerBudget.rackName}
                   </span>
                   <span
                     data-testid="power-status-badge"
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${
+                    className={`px-1.5 py-0.5 rounded border text-xs font-mono font-semibold ${
                       POWER_STATUS_BADGE[rackPowerBudget.status].className
                     }`}
                   >
@@ -947,28 +976,28 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <div className="rounded bg-[#0b111d] px-2 py-1">
-                    <span className="text-gray-400 block text-[10px]">Total Power</span>
-                    <span className="font-mono font-semibold text-white">
+                <div className="grid grid-cols-2 gap-1.5 text-xs">
+                  <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
+                    <span className="text-[var(--text-muted)] block text-xs">Total Power</span>
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalWatts} W
                     </span>
                   </div>
-                  <div className="rounded bg-[#0b111d] px-2 py-1">
-                    <span className="text-gray-400 block text-[10px]">Current ({rackPowerBudget.voltageV}V)</span>
-                    <span className="font-mono font-semibold text-white">
+                  <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
+                    <span className="text-[var(--text-muted)] block text-xs">Current ({rackPowerBudget.voltageV}V)</span>
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalAmps} A
                     </span>
                   </div>
-                  <div className="rounded bg-[#0b111d] px-2 py-1">
-                    <span className="text-gray-400 block text-[10px]">Thermal Load</span>
-                    <span className="font-mono font-semibold text-white">
+                  <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
+                    <span className="text-[var(--text-muted)] block text-xs">Thermal Load</span>
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalBtuPerHour} BTU/h
                     </span>
                   </div>
-                  <div className="rounded bg-[#0b111d] px-2 py-1">
-                    <span className="text-gray-400 block text-[10px]">PDU Load</span>
-                    <span className="font-mono font-semibold text-white">
+                  <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
+                    <span className="text-[var(--text-muted)] block text-xs">PDU Load</span>
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.pduUtilizationPct !== null
                         ? `${rackPowerBudget.pduUtilizationPct}%`
                         : 'No PDU'}
@@ -981,10 +1010,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
             {/* Engineering Checks */}
             <div data-testid="engineering-checks-panel" className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
+                <span className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
                   Engineering Checks ({engineeringChecks.summary.total})
                 </span>
-                <div className="flex items-center gap-1 text-[10px] font-mono">
+                <div className="flex items-center gap-1 text-xs font-mono">
                   <span className="text-rose-400">{engineeringChecks.summary.errors}E</span>
                   <span className="text-amber-400">{engineeringChecks.summary.warnings}W</span>
                   <span className="text-sky-400">{engineeringChecks.summary.infos}I</span>
@@ -999,10 +1028,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                     type="button"
                     aria-pressed={severityFilter === sev}
                     onClick={() => setSeverityFilter(sev)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-medium capitalize border transition cursor-pointer ${
+                    className={`px-2 py-0.5 rounded text-xs font-medium capitalize border transition cursor-pointer ${
                       severityFilter === sev
-                        ? 'bg-[#049fd9]/20 text-[#38bdf8] border-[#38bdf8]/50'
-                        : 'bg-[#0b111d] text-gray-400 border-[#232f45] hover:text-gray-200'
+                        ? 'bg-[var(--accent)]/20 text-[var(--accent)] border-[#38bdf8]/50'
+                        : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {sev}
@@ -1011,7 +1040,7 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
               </div>
 
               {filteredIssues.length === 0 ? (
-                <div className="flex items-center gap-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-2 text-[11px] text-emerald-300">
+                <div className="flex items-center gap-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-2 text-xs text-emerald-300">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>No engineering issues detected.</span>
                 </div>
@@ -1026,10 +1055,10 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                           : Info;
                     const colorClass =
                       issue.severity === 'error'
-                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                        ? 'border-rose-500/35 bg-rose-500/10 text-[var(--status-danger)]'
                         : issue.severity === 'warning'
-                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-                          : 'border-sky-500/35 bg-sky-500/10 text-sky-200';
+                          ? 'border-amber-500/35 bg-amber-500/10 text-[var(--status-warn)]'
+                          : 'border-sky-500/35 bg-sky-500/10 text-[var(--accent)]';
                     const iconColor =
                       issue.severity === 'error'
                         ? 'text-rose-400'
@@ -1047,11 +1076,11 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({ classN
                       >
                         <SeverityIcon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${iconColor}`} />
                         <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                            <span className="font-semibold">{issue.code}</span>
-                            <span className="uppercase opacity-75">{issue.severity}</span>
+                          <div className="flex items-center justify-between gap-1 text-xs">
+                            <span className="font-semibold break-words capitalize">{issue.code.toLowerCase().replaceAll('_',' ')}</span>
+                            <span className="uppercase opacity-75 shrink-0">{issue.severity}</span>
                           </div>
-                          <div className="text-[11px] leading-snug break-words">{issue.message}</div>
+                          <div className="text-xs leading-snug break-words">{issue.message}</div>
                         </div>
                       </button>
                     );

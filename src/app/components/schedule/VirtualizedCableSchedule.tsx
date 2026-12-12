@@ -171,32 +171,32 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
       {/* Header & Controls */}
       <div className="p-3 space-y-2 border-b border-[var(--border-color,#374151)] shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 font-semibold text-white">
-            <Cable className="w-3.5 h-3.5 text-[#38bdf8]" />
+          <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+            <Cable className="w-3.5 h-3.5 text-[var(--accent)]" />
             <span>Cable Schedule</span>
           </div>
-          <span data-testid="cable-schedule-count" className="text-[11px] font-mono text-gray-400">
+          <span data-testid="cable-schedule-count" className="text-xs font-mono text-[var(--text-muted)]">
             {totalCount} / {project.cables.length}
           </span>
         </div>
 
         {/* Search Input */}
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             aria-label="Search cables"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search cable ID, device, port, rack..."
-            className="w-full rounded bg-[#0b111d] border border-[#2e3d57] pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-gray-500 focus:outline-none focus:border-[#38bdf8]"
+            className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] pl-8 pr-7 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#38bdf8]"
           />
           {searchQuery.length > 0 && (
             <button
               type="button"
               aria-label="Clear cable search"
               onClick={() => handleSearchChange('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -211,10 +211,10 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
               type="button"
               aria-pressed={categoryFilter === cat.id}
               onClick={() => handleCategoryChange(cat.id)}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium border transition cursor-pointer ${
+              className={`px-2 py-0.5 rounded text-xs font-medium border transition cursor-pointer ${
                 categoryFilter === cat.id
-                  ? 'bg-[#049fd9]/20 text-[#38bdf8] border-[#38bdf8]/50'
-                  : 'bg-[#0b111d] text-gray-400 border-[#232f45] hover:text-gray-200'
+                  ? 'bg-[var(--accent)]/20 text-[var(--accent)] border-[#38bdf8]/50'
+                  : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
               }`}
             >
               {cat.label}
@@ -225,9 +225,9 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
 
       {/* Virtualized List */}
       {totalCount === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-gray-500">
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-[var(--text-muted)]">
           <Cable className="w-6 h-6 mb-2 opacity-40" />
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-[var(--text-muted)]">
             {project.cables.length === 0 ? 'No cables connected yet.' : 'No cables match current filters.'}
           </p>
         </div>
@@ -277,8 +277,8 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                     style={{ height: `${safeItemHeight}px` }}
                     className={`px-3 py-2 border-b border-[#1e293b] flex items-center justify-between gap-2 cursor-pointer transition box-border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
                       isSelected
-                        ? 'bg-[#049fd9]/15 border-l-2 border-l-[#38bdf8]'
-                        : 'hover:bg-[#161f30]'
+                        ? 'bg-[var(--accent)]/15 border-l-2 border-l-[#38bdf8]'
+                        : 'hover:bg-[var(--bg-surface)]'
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -287,30 +287,30 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                           className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
                           style={{ backgroundColor: cable.color }}
                         />
-                        <span className="font-mono font-semibold text-white truncate">
+                        <span className="font-mono font-semibold text-[var(--text-primary)] truncate">
                           {cable.id}
                         </span>
-                        <span className="text-[10px] uppercase px-1.5 py-0.2 rounded bg-[#0b111d] text-gray-300 border border-[#232f45] shrink-0">
+                        <span className="text-xs uppercase px-1.5 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0">
                           {cable.category}
                         </span>
                         {cable.lengthMeters !== undefined && (
-                          <span className="text-[10px] font-mono text-gray-400 shrink-0">
+                          <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
                             {cable.lengthMeters}m
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1 text-[11px] text-gray-300 truncate">
+                      <div className="flex items-center gap-1 text-xs text-[var(--text-muted)] truncate">
                         <span className="truncate">
                           {fromLabel}:{cable.from.portId}
                         </span>
-                        <ArrowRight className="w-3 h-3 text-gray-500 shrink-0" />
+                        <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                         <span className="truncate">
                           {toLabel}:{cable.to.portId}
                         </span>
                       </div>
 
-                      <div className="text-[10px] text-gray-500 truncate font-mono">
+                      <div className="text-xs text-[var(--text-muted)] truncate font-mono">
                         {fromRack?.name ?? cable.from.rackId} → {toRack?.name ?? cable.to.rackId}
                       </div>
                     </div>
@@ -320,7 +320,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                       aria-label={`Remove cable ${cable.id}`}
                       title="Disconnect cable"
                       onClick={(e) => handleDeleteCable(e, cable.id)}
-                      className="p-1.5 rounded text-gray-400 hover:text-rose-400 hover:bg-rose-500/15 transition cursor-pointer shrink-0"
+                      className="p-1.5 rounded text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/15 transition cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

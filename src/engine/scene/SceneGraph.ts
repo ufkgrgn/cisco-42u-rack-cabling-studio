@@ -29,6 +29,8 @@ export class SceneGraph {
   public rackContainers = new Map<string, RackContainer>();
   public culler: FrustumCuller;
   public lodManager: LODManager;
+  private lodDirty = false;
+  private rackModels = new WeakMap<RackContainer, RackModel>();
 
   constructor() {
     this.worldContainer = new Container({ isRenderGroup: true });
@@ -53,17 +55,20 @@ export class SceneGraph {
   public activeFace: 'front' | 'rear' = 'front';
 
   public setActiveFace(face: 'front' | 'rear'): void {
+    if (face === this.activeFace) return;
     this.activeFace = face;
     for (const container of this.rackContainers.values()) {
       container.setActiveFace(face);
     }
+    this.lodDirty = true;
   }
 
   public setViewFace(face: 'front' | 'rear'): void {
     this.setActiveFace(face);
   }
 
-  public syncRacks(racks: RackModel[], catalog: Map<string, DeviceCatalogItem>): void {
+  public syncRacks(racks: RackModel[], catalog: Map<string, DeviceCatalogItem>, catalogChanged = false): void {
+    this.lodDirty = true;
     const activeRackIds = new Set(racks.map((r) => r.id));
 
     // Remove deleted racks
@@ -91,14 +96,17 @@ export class SceneGraph {
         this.rackLayer.addChild(container);
       } else {
         container.x = targetX;
-        if (container.totalU !== rackModel.totalU) {
+        if (container.totalU !== rackModel.totalU || this.rackModels.get(container)?.name !== rackModel.name) {
           container.setTotalU(rackModel.totalU, rackModel.name);
         }
         if (container.activeFace !== this.activeFace) {
           container.setActiveFace(this.activeFace);
         }
       }
-      container.syncDevices(rackModel.devices, catalog);
+      if (catalogChanged || this.rackModels.get(container) !== rackModel) {
+        container.syncDevices(rackModel.devices, catalog, true);
+        this.rackModels.set(container, rackModel);
+      }
     });
   }
 
@@ -111,7 +119,7 @@ export class SceneGraph {
   }
 
   public hasPendingDetailBuilds(): boolean {
-    return this.lodManager.hasPendingDetailBuilds();
+    return this.lodManager.hasPendingDetailBuilds() || this.cableBatchRenderer.hasPendingFinish();
   }
 
   public updateViewport(
@@ -127,10 +135,12 @@ export class SceneGraph {
 
     // 2. 3-Tier LOD evaluation with time-sliced cold DETAILED port builds
     const { changed } = this.lodManager.evaluateScale(cameraZoom);
-    if (changed) {
+    if (changed || this.lodDirty) {
       this.lodManager.applyLOD(this.rackContainers.values(), false, true);
+      this.lodDirty = false;
     }
     this.lodManager.syncVisibleRacks(this.rackContainers.values(), true);
+    const started = performance.now();
     this.lodManager.processDetailQueue(detailBudgetMs);
 
     // 3. Batched Cable Frustum Culling & LOD Clarity
@@ -141,7 +151,8 @@ export class SceneGraph {
         maxX: bounds.right,
         maxY: bounds.bottom,
       },
-      this.lodManager.currentTier
+      this.lodManager.currentTier,
+      Math.max(0, detailBudgetMs - (performance.now() - started))
     );
     const cables = this.cableBatchRenderer.getStats();
 
@@ -149,7 +160,7 @@ export class SceneGraph {
       culling,
       lodChanged: changed,
       cables,
-      pendingDetailBuilds: this.lodManager.hasPendingDetailBuilds(),
+      pendingDetailBuilds: this.hasPendingDetailBuilds(),
     };
   }
 

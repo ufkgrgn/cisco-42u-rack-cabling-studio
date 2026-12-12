@@ -1,15 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Eye,
-  Layers,
-  Maximize2,
+  Layers, Cable, ChartNoAxesCombined, LayoutGrid,
   PanelLeft,
   PanelRight,
   Plus,
   Server,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { useProjectStore } from '../../core/state/projectStore';
 import { useSelectionStore } from '../../core/state/selectionStore';
@@ -21,12 +17,17 @@ import { engineBridge } from '../../engine/bridge/EngineBridge';
 import { computeRackWorldRect, RACK_STRIDE_PX } from '../../engine/spatial/worldGeometry';
 import type { ViewportTier } from '../hooks/useViewportTier';
 
+export type StudioMode = 'layout' | 'cabling' | 'analysis';
 export interface ToolbarProps {
+  mode?: StudioMode;
+  onMode?: (mode: StudioMode) => void;
   viewportTier?: ViewportTier;
   isLeftDrawerOpen?: boolean;
   isRightDrawerOpen?: boolean;
   onToggleLeftDrawer?: () => void;
   onToggleRightDrawer?: () => void;
+  renderMode?: '2d' | '3d';
+  onChangeRenderMode?: (mode: '2d' | '3d') => void;
 }
 
 function nextRackId(racks: readonly RackModel[]): { id: string; num: number } {
@@ -39,11 +40,14 @@ function nextRackId(racks: readonly RackModel[]): { id: string; num: number } {
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
+  mode = 'layout', onMode,
   viewportTier = 'desktop',
   isLeftDrawerOpen = false,
   isRightDrawerOpen = false,
   onToggleLeftDrawer,
   onToggleRightDrawer,
+  renderMode = '2d',
+  onChangeRenderMode,
 }) => {
   const project = useProjectStore((s) => s.project);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
@@ -56,15 +60,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const activeRack = project.racks.find((r) => r.id === project.activeRackId) || project.racks[0];
 
   useEffect(() => {
-    const unsub = engineBridge.on('view:toggle-face', ({ face }) => {
+    const unsubscribeFace = engineBridge.on('view:toggle-face', ({ face }) => {
       setActiveFace(face);
     });
-    return unsub;
-  }, []);
+    const unsubscribeReady = engineBridge.on('engine:ready', () => {
+      if (activeFace === 'rear') engineBridge.emit('view:toggle-face', { face: activeFace });
+    });
+    return () => {
+      unsubscribeFace();
+      unsubscribeReady();
+    };
+  }, [activeFace]);
 
   const handleFaceToggle = (face: 'front' | 'rear') => {
     setActiveFace(face);
-    engineBridge.emit('view:toggle-face', { rackId: activeRack?.id, face });
+    engineBridge.emit('view:toggle-face', { face });
   };
 
   const handleSelectRack = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -153,259 +163,104 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     }
   };
 
-  const handleZoomIn = () => {
-    const anchorX = typeof window !== 'undefined' ? window.innerWidth / 2 : 500;
-    const anchorY = typeof window !== 'undefined' ? window.innerHeight / 2 : 400;
-    engineBridge.emit('camera:zoom', { factor: 1.25, screenAnchorX: anchorX, screenAnchorY: anchorY });
-  };
-
-  const handleZoomOut = () => {
-    const anchorX = typeof window !== 'undefined' ? window.innerWidth / 2 : 500;
-    const anchorY = typeof window !== 'undefined' ? window.innerHeight / 2 : 400;
-    engineBridge.emit('camera:zoom', { factor: 0.8, screenAnchorX: anchorX, screenAnchorY: anchorY });
-  };
-
-  const handleFitView = () => {
-    engineBridge.emit('camera:fit-all', undefined);
-  };
-
   return (
-    <div
-      className="min-h-10 border-b flex items-center justify-between gap-2 px-3 lg:px-4 py-1 text-xs select-none shrink-0 flex-wrap max-w-full overflow-x-hidden"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-color)',
-        color: 'var(--text-muted)',
-      }}
-    >
-      <div className="flex items-center gap-2 lg:gap-3 flex-wrap min-w-0">
-        {/* Tablet Left Catalog Drawer Toggle (44px touch target) */}
-        {viewportTier === 'tablet' && onToggleLeftDrawer && (
-          <button
-            type="button"
-            data-testid="tablet-toggle-left-drawer"
-            aria-label="Toggle Catalog Drawer"
-            aria-expanded={isLeftDrawerOpen}
-            onClick={onToggleLeftDrawer}
-            className="min-h-[44px] min-w-[44px] px-2.5 inline-flex items-center gap-1.5 rounded border text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: isLeftDrawerOpen ? 'var(--accent)' : 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: isLeftDrawerOpen ? 'var(--text-on-accent)' : 'var(--text-primary)',
-            }}
-          >
-            <PanelLeft className="w-4 h-4 shrink-0" />
-            <span>Catalog</span>
-          </button>
-        )}
-
-        {/* Multi-Rack Selector & + New Rack */}
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Server className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-          <select
-            aria-label="Active Rack"
-            data-testid="toolbar-rack-select"
-            value={activeRack?.id ?? ''}
-            onChange={handleSelectRack}
-            className="rounded border px-2 py-1 text-xs max-w-[160px] truncate focus:outline-none"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            {project.racks.map((rack) => (
-              <option key={rack.id} value={rack.id}>
-                {rack.name} ({rack.totalU}U)
-              </option>
+    <div className="studio-tools">
+      {viewportTier === 'tablet' && (
+        <button data-testid="tablet-toggle-left-drawer" aria-label="Toggle Catalog Drawer"
+          aria-expanded={isLeftDrawerOpen} onClick={onToggleLeftDrawer}><PanelLeft /></button>
+      )}
+      {renderMode === '2d' && (
+        <div className="mode-tabs" role="group" aria-label="Workspace">
+          {([['layout', 'Layout', LayoutGrid], ['cabling', 'Cabling', Cable], ['analysis', 'Analysis', ChartNoAxesCombined]] as const)
+            .map(([id, title, Icon]) => (
+              <button key={id} title={title} aria-label={title} aria-pressed={mode === id}
+                onClick={() => onMode?.(id)}><Icon /><span>{title}</span></button>
             ))}
-          </select>
-          <button
-            type="button"
-            data-testid="toolbar-new-rack-btn"
-            onClick={handleAddRack}
-            title="Add New 42U Rack"
-            aria-label="Add New 42U Rack"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Plus className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-            <span>New Rack</span>
-          </button>
         </div>
+      )}
+      <div className="rack-tools">
+        <Server style={{ color: 'var(--accent)' }}/>
+        <select aria-label="Active Rack" data-testid="toolbar-rack-select" value={activeRack?.id ?? ''} onChange={handleSelectRack}>
+          {project.racks.map(rack => <option key={rack.id} value={rack.id}>{rack.name}</option>)}
+        </select>
+        {renderMode === '2d' && <>
+          <button data-testid="toolbar-new-rack-btn" onClick={handleAddRack} title="Add New 42U Rack" aria-label="Add New 42U Rack"><Plus /></button>
+          <details>
+            <summary title="Rack height"><Layers />{activeRack?.totalU}U</summary>
+            <div className="rack-height">
+              <strong>Rack height</strong>
+              <select
+                aria-label="Rack Height Preset"
+                value={activeRack?.totalU || 42}
+                onChange={handleSelectHeight}
+                className="border rounded px-2 py-0.5 text-xs focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+                title="Select Rack Height preset"
+              >
+                {[12, 18, 24, 36, 42, 45, 48, 52, 60].map((u) => (
+                  <option key={u} value={u}>
+                    {u}U
+                  </option>
+                ))}
+                {activeRack && ![12, 18, 24, 36, 42, 45, 48, 52, 60].includes(activeRack.totalU) && (
+                  <option value={activeRack.totalU}>{activeRack.totalU}U (Custom)</option>
+                )}
+              </select>
 
-        <div className="h-4 w-[1px] hidden sm:block" style={{ backgroundColor: 'var(--border-color)' }} />
+              <input
+                type="number"
+                aria-label="Custom Rack Height (1-60U)"
+                min={1}
+                max={60}
+                placeholder="1-60"
+                value={customU}
+                onChange={(e) => setCustomU(e.target.value)}
+                onKeyDown={handleCustomUKeyDown}
+                className="w-14 border rounded px-1.5 py-0.5 text-xs text-center focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+                title="Enter custom rack height (1-60U) and press Enter"
+              />
 
-        {/* Front / Rear Viewpoint Switcher */}
-        <div
-          className="flex items-center gap-1 border rounded p-0.5"
-          style={{
-            backgroundColor: 'var(--bg-primary)',
-            borderColor: 'var(--border-color)',
-          }}
-        >
-          <Eye className="w-3.5 h-3.5 ml-1 mr-0.5" style={{ color: 'var(--accent)' }} />
-          <button
-            type="button"
-            onClick={() => handleFaceToggle('front')}
-            className="px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: activeFace === 'front' ? 'var(--accent)' : 'transparent',
-              color: activeFace === 'front' ? 'var(--text-on-accent)' : 'var(--text-muted)',
-            }}
-            title="Switch to Front View"
-          >
-            FRONT
-          </button>
-          <button
-            type="button"
-            onClick={() => handleFaceToggle('rear')}
-            className="px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: activeFace === 'rear' ? 'var(--accent)' : 'transparent',
-              color: activeFace === 'rear' ? 'var(--text-on-accent)' : 'var(--text-muted)',
-            }}
-            title="Switch to Rear View"
-          >
-            REAR
-          </button>
-        </div>
+              {resizeWarning && (
+                <span
+                  role="alert"
+                  className="flex items-center gap-1 border rounded px-1.5 py-0.5 text-[10px]"
+                  style={{
+                    color: 'var(--status-warn)',
+                    borderColor: 'var(--status-warn)',
+                    backgroundColor: 'var(--bg-elevated)',
+                  }}
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  {resizeWarning}
+                </span>
+              )}
 
-        <div className="h-4 w-[1px] hidden md:block" style={{ backgroundColor: 'var(--border-color)' }} />
-
-        {/* Rack Height Control (Presets + 1-60U input) */}
-        <div className="flex items-center gap-1.5">
-          <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-          <span className="hidden sm:inline">Height:</span>
-          <select
-            aria-label="Rack Height Preset"
-            value={activeRack?.totalU || 42}
-            onChange={handleSelectHeight}
-            className="border rounded px-2 py-0.5 text-xs focus:outline-none"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-            title="Select Rack Height preset"
-          >
-            {[12, 18, 24, 36, 42, 45, 48, 52, 60].map((u) => (
-              <option key={u} value={u}>
-                {u}U
-              </option>
-            ))}
-            {activeRack && ![12, 18, 24, 36, 42, 45, 48, 52, 60].includes(activeRack.totalU) && (
-              <option value={activeRack.totalU}>{activeRack.totalU}U (Custom)</option>
-            )}
-          </select>
-
-          <input
-            type="number"
-            aria-label="Custom Rack Height (1-60U)"
-            min={1}
-            max={60}
-            placeholder="1-60"
-            value={customU}
-            onChange={(e) => setCustomU(e.target.value)}
-            onKeyDown={handleCustomUKeyDown}
-            className="w-14 border rounded px-1.5 py-0.5 text-xs text-center focus:outline-none"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-            title="Enter custom rack height (1-60U) and press Enter"
-          />
-
-          {resizeWarning && (
-            <span
-              role="alert"
-              className="flex items-center gap-1 border rounded px-1.5 py-0.5 text-[10px]"
-              style={{
-                color: 'var(--status-warn)',
-                borderColor: 'var(--status-warn)',
-                backgroundColor: 'var(--bg-elevated)',
-              }}
-            >
-              <AlertTriangle className="w-3 h-3 shrink-0" />
-              {resizeWarning}
-            </span>
-          )}
-        </div>
-
-        {/* View stats */}
-        <div className="hidden xl:flex items-center gap-3 text-[11px] font-mono">
-          <span>
-            Face:{' '}
-            <b style={{ color: activeFace === 'front' ? 'var(--accent)' : 'var(--status-warn)' }}>
-              [{activeFace.toUpperCase()}]
-            </b>
-          </span>
-          <span>
-            Devices: <b style={{ color: 'var(--text-primary)' }}>{activeRack?.devices.length || 0}</b>
-          </span>
-          <span>
-            Cables: <b style={{ color: 'var(--text-primary)' }}>{project.cables.length || 0}</b>
-          </span>
-        </div>
+            </div>
+          </details>
+        </>}
       </div>
-
-      {/* Viewport quick actions & Tablet right drawer toggle */}
-      <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button"
-          onClick={handleZoomIn}
-          className="p-1.5 rounded transition-colors cursor-pointer hover:opacity-80"
-          style={{ color: 'var(--text-primary)' }}
-          title="Zoom In"
-          aria-label="Zoom In"
-        >
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={handleZoomOut}
-          className="p-1.5 rounded transition-colors cursor-pointer hover:opacity-80"
-          style={{ color: 'var(--text-primary)' }}
-          title="Zoom Out"
-          aria-label="Zoom Out"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={handleFitView}
-          className="p-1.5 rounded transition-colors cursor-pointer hover:opacity-80"
-          style={{ color: 'var(--text-primary)' }}
-          title="Fit View"
-          aria-label="Fit View"
-        >
-          <Maximize2 className="w-3.5 h-3.5" />
-        </button>
-
-        {viewportTier === 'tablet' && onToggleRightDrawer && (
-          <button
-            type="button"
-            data-testid="tablet-toggle-right-drawer"
-            aria-label="Toggle Inspector Drawer"
-            aria-expanded={isRightDrawerOpen}
-            onClick={onToggleRightDrawer}
-            className="min-h-[44px] min-w-[44px] ml-1 px-2.5 inline-flex items-center gap-1.5 rounded border text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: isRightDrawerOpen ? 'var(--accent)' : 'var(--bg-elevated)',
-              borderColor: 'var(--border-color)',
-              color: isRightDrawerOpen ? 'var(--text-on-accent)' : 'var(--text-primary)',
-            }}
-          >
-            <PanelRight className="w-4 h-4 shrink-0" />
-            <span>Inspector</span>
-          </button>
-        )}
+      {renderMode === '2d' && <div className="studio-segment">
+        {(['front','rear'] as const).map(face =>
+          <button key={face} onClick={() => handleFaceToggle(face)} aria-pressed={activeFace === face} className="capitalize">{face}</button>)}
+      </div>}
+      <div className="studio-segment" role="group" aria-label="Viewport Mode">
+        {(['2d','3d'] as const).map(view =>
+          <button key={view} data-testid={'toolbar-mode-' + view} aria-pressed={renderMode === view}
+            onClick={() => onChangeRenderMode?.(view)}>{view.toUpperCase()}</button>)}
       </div>
+      {viewportTier === 'tablet' && (
+        <button data-testid="tablet-toggle-right-drawer" aria-label="Toggle Inspector Drawer"
+          aria-expanded={isRightDrawerOpen} onClick={onToggleRightDrawer}><PanelRight /></button>
+      )}
     </div>
   );
 };

@@ -7,6 +7,8 @@
 import { Graphics, GraphicsContext } from 'pixi.js';
 import type { PortType } from '../../core/types';
 
+export { rj45Width } from './FaceplateArtwork';
+
 export type PortGlyphKey =
   | 'rj45'
   | 'sfp'
@@ -36,9 +38,9 @@ export const PORT_GLYPH_SPECS: Readonly<Record<PortGlyphKey, PortGlyphSpec>> = {
     width: 10,
     height: 10,
     fillColor: 0x0f172a,
-    strokeColor: 0x38bdf8,
+    strokeColor: 0xa4b2b7,
     innerColor: 0x020617,
-    ledColor: 0x22c55e,
+    ledColor: 0x677c68,
   },
   sfp: {
     key: 'sfp',
@@ -47,16 +49,16 @@ export const PORT_GLYPH_SPECS: Readonly<Record<PortGlyphKey, PortGlyphSpec>> = {
     fillColor: 0x334155,
     strokeColor: 0x94a3b8,
     innerColor: 0x0b1220,
-    ledColor: 0x38bdf8,
+    ledColor: 0x657a81,
   },
   qsfp: {
     key: 'qsfp',
     width: 14,
     height: 11,
     fillColor: 0x334155,
-    strokeColor: 0x22d3ee,
+    strokeColor: 0xb1bfc4,
     innerColor: 0x0b1220,
-    ledColor: 0x38bdf8,
+    ledColor: 0x657a81,
   },
   lc: {
     key: 'lc',
@@ -189,6 +191,10 @@ function buildPortGraphicsContext(spec: PortGlyphSpec): GraphicsContext {
       // Recessed jack cavity + top latch tab
       ctx.rect(-hw + 1.5, -hh + 2.5, spec.width - 3, spec.height - 4).fill({ color: spec.innerColor });
       ctx.rect(-2, -hh + 1, 4, 1.8).fill({ color: spec.innerColor });
+      for (let pin = 0; pin < 8; pin++) {
+        ctx.rect(-3.25 + pin * .88, 1.4, .42, 2.2);
+      }
+      ctx.fill({ color: 0xd7b46c });
       // Link/activity LED
       if (spec.ledColor !== undefined) {
         ctx.circle(hw - 2, -hh + 1.8, 1).fill({ color: spec.ledColor });
@@ -197,6 +203,7 @@ function buildPortGraphicsContext(spec: PortGlyphSpec): GraphicsContext {
     }
 
     case 'sfp': {
+      ctx.rect(-hw + .6, hh - 2, spec.width - 1.2, 1).fill(0xc1ccd3);
       // Optical cage aperture
       ctx.rect(-hw + 1.5, -hh + 2.5, spec.width - 3, spec.height - 4.5).fill({ color: spec.innerColor });
       if (spec.ledColor !== undefined) {

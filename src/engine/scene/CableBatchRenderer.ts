@@ -8,6 +8,7 @@
 // ============================================================================
 
 import { Container, DestroyOptions, Graphics } from 'pixi.js';
+import { drawCableFinish } from './CableFinish';
 import { LODTier } from './types';
 
 /**
@@ -58,6 +59,9 @@ interface RackCableBatch {
   cableCount: number;
   vertexCount: number;
   strokeBuckets: number;
+  buckets: Map<number, number[]>;
+  finish?: Graphics;
+  building?: Generator<void>;
 }
 
 interface RackAccumulation {
@@ -108,9 +112,34 @@ export class CableBatchRenderer extends Container {
   public readonly batchLayer: Container;
   public readonly overlayGraphics: Graphics;
 
+  private pendingFinish = false;
+
+  public hasPendingFinish(): boolean {
+    return this.pendingFinish;
+  }
+
   private _data: CableRenderBatchData | null = null;
   private _cableIndexById = new Map<string, number>();
   private _batches = new Map<string, RackCableBatch>();
+  public routedLength(id: string): number | undefined {
+    const idx = this._cableIndexById.get(id);
+    return idx === undefined ? undefined : this._data?.lengthMeters[idx];
+  }
+
+  private circuit: readonly string[] = [];
+  private density = 1;
+
+  public setCircuit(ids: readonly string[]): void {
+    this.circuit = ids;
+    this._applyLODVisuals(this._currentLOD);
+    this._renderHighlightOverlay();
+  }
+
+  public setDensity(value: number): void {
+    this.density = value;
+    this._applyLODVisuals(this._currentLOD);
+  }
+
   private _currentLOD: LODTier = LODTier.STANDARD;
   private _lastViewport: CableViewportBounds | null = null;
   private _hoveredCableId: string | null = null;
@@ -319,13 +348,32 @@ export class CableBatchRenderer extends Container {
           }
         }
 
-        // Single batched stroke call per (color, widthClass) bucket inside the rack
+        // Preserve a single stroke path per bucket. Batch connector boots by color too.
         g.stroke({
           color,
           width,
           cap: 'round',
           join: 'round',
         });
+        if (widthClass === 0) {
+          let hasBoots = false;
+          for (const idx of indices) {
+            const start = vertexOffsets[idx]! * 2;
+            const end = start + (vertexCounts[idx]! - 1) * 2;
+            for (const offset of [start, end]) {
+              const x = vertices[offset]!, y = vertices[offset+1]!;
+              const next = offset === start ? offset+2 : offset-2;
+              const dy = vertices[next+1]! - y;
+              if (Math.abs(dy) < .1) continue;
+              hasBoots = true;
+              const sign = Math.sign(dy);
+              g.rect(x-3.25, y-2.6, 6.5, 5.2);
+              g.rect(x-2, sign>0 ? y+2 : y-5, 4, 3);
+            }
+          }
+          // An empty fill reuses the last stroke path in Pixi.
+          if (hasBoots) g.fill({color});
+        }
       }
 
       this.batchLayer.addChild(g);
@@ -339,13 +387,14 @@ export class CableBatchRenderer extends Container {
         cableCount: acc.cableCount,
         vertexCount: acc.vertexCount,
         strokeBuckets: acc.buckets.size,
+        buckets: acc.buckets,
       });
     }
 
     this._applyLODVisuals(this._currentLOD);
 
     if (this._lastViewport) {
-      this._cullBatches(this._lastViewport);
+      this._cullBatches(this._lastViewport, 0);
     }
 
     this._renderHighlightOverlay();
@@ -355,13 +404,14 @@ export class CableBatchRenderer extends Container {
    * Performs O(1)-per-rack AABB frustum culling and updates LOD stroke clarity/alpha
    * without rebuilding or re-tessellating base geometry batches.
    */
-  public updateViewport(bounds: CableViewportBounds, lodTier: LODTier): void {
+  public updateViewport(bounds: CableViewportBounds, lodTier: LODTier, budgetMs = 2): void {
     this._lastViewport = bounds;
     if (this._currentLOD !== lodTier) {
       this._currentLOD = lodTier;
       this._applyLODVisuals(lodTier);
+      this._renderHighlightOverlay();
     }
-    this._cullBatches(bounds);
+    this._cullBatches(bounds, budgetMs);
   }
 
   /**
@@ -374,6 +424,7 @@ export class CableBatchRenderer extends Container {
     }
     this._hoveredCableId = hoveredCableId;
     this._selectedCableId = selectedCableId;
+    this._applyLODVisuals(this._currentLOD);
     this._renderHighlightOverlay();
   }
 
@@ -415,7 +466,9 @@ export class CableBatchRenderer extends Container {
   }
 
   private _clearBatches(): void {
+    this.pendingFinish = false;
     for (const batch of this._batches.values()) {
+      batch.finish?.destroy();
       if (batch.graphics.parent) {
         batch.graphics.parent.removeChild(batch.graphics);
       }
@@ -430,12 +483,26 @@ export class CableBatchRenderer extends Container {
 
   private _applyLODVisuals(lodTier: LODTier): void {
     const alpha = LOD_ALPHA[lodTier];
-    this.batchLayer.alpha = alpha;
+    this.batchLayer.alpha = alpha * this.density * (this._selectedCableId ? 0.18 : 1);
     // Keep highlight overlay crisp at all zoom levels
     this.overlayGraphics.alpha = 1.0;
   }
 
-  private _cullBatches(bounds: CableViewportBounds): void {
+  private *buildFinish(batch: RackCableBatch, finish: Graphics, data: CableRenderBatchData): Generator<void> {
+    let remaining = batch.cableCount;
+    for (const [key, ids] of batch.buckets) {
+      for (let i=0; i<ids.length; i+=8) {
+        const group = ids.length <= 8 ? ids : ids.slice(i,i+8);
+        drawCableFinish(finish, data, group, Math.floor(key / 4), getStrokeWidthForClass(key % 4));
+        remaining -= group.length;
+        if (remaining > 0) yield;
+      }
+    }
+  }
+
+  private _cullBatches(bounds: CableViewportBounds, budgetMs: number): void {
+    this.pendingFinish = false;
+    const deadline = performance.now() + budgetMs;
     for (const batch of this._batches.values()) {
       const intersects =
         batch.maxX >= bounds.minX &&
@@ -445,6 +512,23 @@ export class CableBatchRenderer extends Container {
 
       batch.graphics.visible = intersects;
       batch.graphics.culled = !intersects;
+      // Cache detail only on racks that actually reach close zoom. Dense trunks keep
+      // their original geometry, with individual detail available on hover/selection.
+      const close = intersects && this._currentLOD === LODTier.DETAILED;
+      if (close && this._data && batch.cableCount <= 160 && batch.vertexCount <= 5000) {
+        if (!batch.finish) {
+          batch.finish = this.batchLayer.addChild(new Graphics());
+          batch.building = this.buildFinish(batch, batch.finish, this._data);
+        }
+        while (batch.building && performance.now() < deadline) {
+          if (batch.building.next().done) batch.building = undefined;
+        }
+        if (batch.building) this.pendingFinish = true;
+      }
+      if (batch.finish) {
+        batch.finish.visible = close && !batch.building;
+        batch.graphics.renderable = !batch.finish.visible;
+      }
     }
   }
 
@@ -462,6 +546,9 @@ export class CableBatchRenderer extends Container {
       this._drawOverlayCable(hoveredId, false);
     }
     if (selectedId) {
+      for (const id of this.circuit) {
+        if (id !== selectedId) this._drawOverlayCable(id, true);
+      }
       this._drawOverlayCable(selectedId, true);
     }
   }
@@ -485,6 +572,17 @@ export class CableBatchRenderer extends Container {
     const baseWidth = getStrokeWidthForClass(getWidthClassForCategory(categoryCode));
     const startFloat = vOffset * 2;
     const overlay = this.overlayGraphics;
+
+    for (const offset of [startFloat, startFloat + (vCount - 1) * 2]) {
+      overlay.circle(vertices[offset]!, vertices[offset + 1]!, 6)
+        .fill({ color: 0x101318 }).stroke({ color: 0x77ddff, width: 1.6 });
+      overlay.circle(vertices[offset]!, vertices[offset + 1]!, 3).fill({ color });
+    }
+
+    if (this._currentLOD === LODTier.DETAILED) {
+      drawCableFinish(overlay,data,[idx],color,baseWidth + (isSelected ? 1.1 : .5));
+      return;
+    }
 
     const tracePolyline = (): void => {
       overlay.moveTo(vertices[startFloat]!, vertices[startFloat + 1]!);

@@ -1,3 +1,4 @@
+import type { Camera, Scene } from 'three';
 import type { DeviceCatalogItem, DeviceInstance, RackModel } from '../../core/types';
 
 export type CameraPreset3D = 'iso' | 'front' | 'rear' | 'top' | 'focus';
@@ -24,6 +25,29 @@ export interface Viewer3DMetrics {
   idle: boolean;
 }
 
+export interface WebGLRendererInfoLike {
+  render: {
+    calls: number;
+    triangles: number;
+  };
+}
+
+export interface WebGLRendererLike {
+  domElement: HTMLCanvasElement;
+  info: WebGLRendererInfoLike;
+  shadowMap?: {
+    enabled: boolean;
+    type?: number;
+  };
+  toneMapping?: number;
+  toneMappingExposure?: number;
+  outputColorSpace?: string;
+  setPixelRatio: (value: number) => void;
+  setSize: (width: number, height: number, updateStyle?: boolean) => void;
+  render: (scene: Scene, camera: Camera) => void;
+  dispose: () => void;
+}
+
 export interface Viewer3DOptions {
   container: HTMLElement;
   canvas?: HTMLCanvasElement;
@@ -31,6 +55,8 @@ export interface Viewer3DOptions {
   initialDoorsOpen?: boolean;
   onSelectEntity?: (type: 'rack' | 'device' | 'cable' | null, id: string | null) => void;
   onMetrics?: (metrics: Viewer3DMetrics) => void;
+  onDepthOverflows?: (issues: readonly DepthOverflowIssue[]) => void;
+  createRenderer?: (canvas: HTMLCanvasElement, width: number, height: number) => WebGLRendererLike;
 }
 
 export interface Rack3DPlacement {

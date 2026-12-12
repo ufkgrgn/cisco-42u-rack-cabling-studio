@@ -225,12 +225,13 @@ async function loadEngineModules() {
     },
   });
 
-  const [spatialMod, routerMod, sceneMod, canvasMod, catalogMod] = await Promise.all([
+  const [spatialMod, routerMod, sceneMod, canvasMod, catalogMod, interactionMod] = await Promise.all([
     server.ssrLoadModule('/src/engine/spatial/index.ts'),
     server.ssrLoadModule('/src/engine/cabling/index.ts'),
     server.ssrLoadModule('/src/engine/scene/SceneGraph.ts'),
     server.ssrLoadModule('/src/engine/canvas/PixiCanvas.ts'),
     server.ssrLoadModule('/src/core/catalog/catalogRegistry.ts'),
+    server.ssrLoadModule('/src/engine/interaction/PortInteractionController.ts'),
   ]);
 
   return {
@@ -242,6 +243,7 @@ async function loadEngineModules() {
     SceneGraph: sceneMod.SceneGraph,
     buildCableRouteInput: canvasMod.buildCableRouteInput,
     catalogRegistry: catalogMod.catalogRegistry,
+    PortInteractionController: interactionMod.PortInteractionController,
   };
 }
 
@@ -266,6 +268,7 @@ function printHumanReport(report) {
       ['Cable Auto-Route (routeCablesPacked)', s.routeCablesPacked],
       ['Cable R-Tree Bulk Load (STR)', s.cableRTreeBulkLoad],
       ['Port R-Tree Bulk Load (STR)', s.portRTreeBulkLoad],
+      ['Port geometry + index after single rack edit', s.portIndexAfterEdit],
       [`Cable R-Tree queryPoint (${report.meta.queries}x)`, s.cableQueryPoint],
       [`Port R-Tree queryPoint (${report.meta.queries}x)`, s.portQueryPoint],
       [`hitTestPackedCables (${report.meta.queries}x)`, s.hitTestPackedCables],
@@ -349,6 +352,16 @@ async function main() {
       const portRTreeBulkLoad = measure(() => {
         portTree.load(portEntries);
       }, heavyOpts);
+
+      const controller = new engine.PortInteractionController();
+      controller.rebuildPortIndex(racks, engine.catalogRegistry);
+      const portIndexAfterEdit = measure((iteration) => {
+        const [rack, ...others] = racks;
+        const [device, ...devices] = rack.devices;
+        const moved = { ...device, startU: 40 + iteration % 2 };
+        controller.rebuildPortIndex([{ ...rack, devices: [moved, ...devices] }, ...others], engine.catalogRegistry);
+      }, heavyOpts);
+      controller.dispose();
       // 4. Spatial queries (1,000 deterministic points mixing on-cable, on-port, and random world points)
       const rng = createRng(1337 + rackCount);
       const worldWidth = rackCount * 754;
@@ -487,6 +500,7 @@ async function main() {
         routeCablesPacked,
         cableRTreeBulkLoad,
         portRTreeBulkLoad,
+        portIndexAfterEdit,
         cableQueryPoint: summarize(cableQuerySamples, 4),
         portQueryPoint: summarize(portQuerySamples, 4),
         hitTestPackedCables: summarize(hitTestSamples, 4),

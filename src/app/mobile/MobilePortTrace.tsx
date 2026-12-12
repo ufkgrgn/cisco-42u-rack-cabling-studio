@@ -68,8 +68,8 @@ const TRACE_STATUS_META: Record<
   },
   'not-found': {
     label: 'Bağlantı Yok',
-    badgeClass: 'bg-gray-900 text-gray-300 border-gray-700',
-    icon: <Activity className="h-4 w-4 text-gray-400" />,
+    badgeClass: 'bg-gray-900 text-[var(--text-muted)] border-[var(--border-color)]',
+    icon: <Activity className="h-4 w-4 text-[var(--text-muted)]" />,
   },
 };
 
@@ -258,10 +258,10 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
   return (
     <section aria-label="Port devre izleme" className="space-y-3">
       {/* Searchable Device & Port Picker */}
-      <div className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-2.5">
+      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-2.5">
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden="true"
           />
           <input
@@ -270,12 +270,12 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
             placeholder="Cihaz adı, hostname veya varlık etiketi ara..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] pl-9 pr-3 text-sm text-white placeholder:text-gray-500 focus:border-[#049fd9] focus:outline-none"
+            className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#049fd9] focus:outline-none"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="trace-device-select" className="block text-xs font-medium text-gray-400">
+          <label htmlFor="trace-device-select" className="block text-xs font-medium text-[var(--text-muted)]">
             Cihaz
           </label>
           <select
@@ -283,7 +283,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
             aria-label="İzlenecek cihaz"
             value={activeDeviceOption?.device.instanceId ?? ''}
             onChange={(e) => handleDeviceChange(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none"
+            className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
           >
             {filteredDevices.length === 0 ? (
               <option value="">Eşleşen cihaz yok</option>
@@ -298,7 +298,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="trace-port-select" className="block text-xs font-medium text-gray-400">
+          <label htmlFor="trace-port-select" className="block text-xs font-medium text-[var(--text-muted)]">
             Port
           </label>
           <select
@@ -307,7 +307,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
             value={portChoice}
             onChange={(e) => handlePortChange(e.target.value)}
             disabled={devicePorts.length === 0}
-            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] px-3 text-sm text-white focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
+            className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
           >
             {devicePorts.length === 0 ? (
               <option value="">Tanımlı port yok</option>
@@ -327,7 +327,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
 
         {connectedQuickPorts.length > 0 && (
           <div className="space-y-1">
-            <span className="block text-[11px] font-medium text-gray-400">Bağlı Portlar</span>
+            <span className="block text-xs font-medium text-[var(--text-muted)]">Bağlı Portlar</span>
             <div className="flex flex-wrap gap-1.5">
               {connectedQuickPorts.slice(0, 8).map(({ port, face }) => {
                 const val = encodePortChoice(face, port.id);
@@ -339,8 +339,8 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
                     onClick={() => handlePortChange(val)}
                     className={`min-h-[44px] rounded-lg border px-2.5 font-mono text-xs font-medium transition ${
                       selected
-                        ? 'border-[#049fd9] bg-[#049fd9]/20 text-[#38bdf8]'
-                        : 'border-[#374151] bg-[#0b0f19] text-gray-300'
+                        ? 'border-[#049fd9] bg-[var(--accent)]/20 text-[var(--accent)]'
+                        : 'border-[var(--border-color)] bg-[var(--bg-inset)] text-[var(--text-muted)]'
                     }`}
                   >
                     {port.name}
@@ -354,12 +354,12 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
 
       {/* Trace Result Card */}
       {!traceResult || !statusMeta ? (
-        <div className="rounded-xl border border-dashed border-[#374151] bg-[#111827]/70 p-6 text-center text-sm text-gray-400">
+        <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)]/70 p-6 text-center text-sm text-[var(--text-muted)]">
           Devre izlemek için bir cihaz ve port seçin.
         </div>
       ) : (
-        <div className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#374151] pb-2.5">
+        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)] pb-2.5">
             <span
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
             >
@@ -367,12 +367,12 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
               <span>{statusMeta.label}</span>
             </span>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-gray-300">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[var(--text-muted)]">
               <span>{traceResult.hops.length} adım</span>
               <span className="text-gray-600">·</span>
-              <span className="font-bold text-white">{traceResult.totalLengthMeters} m</span>
+              <span className="font-bold text-[var(--text-primary)]">{traceResult.totalLengthMeters} m</span>
               {traceResult.isInterRack && (
-                <span className="rounded bg-sky-950 px-2 py-0.5 text-[11px] font-semibold text-sky-300 border border-sky-700/60">
+                <span className="rounded bg-sky-950 px-2 py-0.5 text-xs font-semibold text-sky-300 border border-sky-700/60">
                   Kabinler Arası
                 </span>
               )}
@@ -380,7 +380,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
           </div>
 
           {traceResult.hops.length === 0 ? (
-            <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-3 text-sm text-gray-300">
+            <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-3 text-sm text-[var(--text-muted)]">
               {traceResult.stops[0]?.message ?? 'Bu portta bağlı kablo bulunamadı.'}
             </div>
           ) : (
@@ -394,46 +394,46 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
                   return (
                     <li
                       key={`hop-cable-${cHop.cableId}-${index}`}
-                      className="rounded-xl border border-[#374151] bg-[#0b0f19] p-3 space-y-2"
+                      className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-inset)] p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#38bdf8]">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--accent)]">
                           <Cable className="h-3.5 w-3.5" />
                           <span>Hop {index + 1}</span>
                         </span>
-                        <div className="flex items-center gap-2 text-xs text-gray-300">
+                        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
                           <span
                             className="inline-block h-3 w-3 rounded-full border border-white/30"
                             style={{ backgroundColor: cHop.cable.color }}
                             aria-hidden="true"
                           />
                           <span className="font-mono">{cHop.cable.color}</span>
-                          <span className="rounded bg-[#1f2937] px-1.5 py-0.5 font-mono text-[10px] uppercase text-gray-300">
+                          <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-xs uppercase text-[var(--text-muted)]">
                             {cHop.cable.category}
                           </span>
-                          <span className="font-mono font-bold text-white">
+                          <span className="font-mono font-bold text-[var(--text-primary)]">
                             {cHop.lengthMeters} m
                           </span>
                         </div>
                       </div>
 
                       <div className="space-y-1.5 text-sm">
-                        <div className="rounded-lg bg-[#111827] px-2.5 py-2">
-                          <div className="font-semibold text-white">
+                        <div className="rounded-lg bg-[var(--bg-surface)] px-2.5 py-2">
+                          <div className="font-semibold text-[var(--text-primary)]">
                             {fromInfo.deviceName} · <span className="font-mono text-sky-300">{fromInfo.portName}</span>
                           </div>
-                          <div className="text-xs text-gray-400">{fromInfo.rackName}</div>
+                          <div className="text-xs text-[var(--text-muted)]">{fromInfo.rackName}</div>
                         </div>
 
-                        <div className="flex items-center justify-center text-gray-500">
+                        <div className="flex items-center justify-center text-[var(--text-muted)]">
                           <ArrowDown className="h-4 w-4" aria-hidden="true" />
                         </div>
 
-                        <div className="rounded-lg bg-[#111827] px-2.5 py-2">
-                          <div className="font-semibold text-white">
+                        <div className="rounded-lg bg-[var(--bg-surface)] px-2.5 py-2">
+                          <div className="font-semibold text-[var(--text-primary)]">
                             {toInfo.deviceName} · <span className="font-mono text-emerald-300">{toInfo.portName}</span>
                           </div>
-                          <div className="text-xs text-gray-400">{toInfo.rackName}</div>
+                          <div className="text-xs text-[var(--text-muted)]">{toInfo.rackName}</div>
                         </div>
                       </div>
                     </li>
@@ -455,7 +455,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
                       </span>
                       <span className="text-xs text-amber-200/80">{pt.rackName}</span>
                     </div>
-                    <div className="text-sm font-semibold text-white">{pt.deviceName}</div>
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">{pt.deviceName}</div>
                     <div className="font-mono text-xs text-amber-200">
                       {pt.fromPort} ({pHop.fromFace}) → {pt.toPort} ({pHop.toFace})
                     </div>

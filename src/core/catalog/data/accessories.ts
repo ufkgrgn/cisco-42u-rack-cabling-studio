@@ -125,6 +125,21 @@ export const ACCESSORIES: DeviceCatalogItem[] = [
     ports: []
   },
   {
+    id: 'organizer-dring-1u',
+    name: '1U D-Ring Yatay Kablo Düzenleyici',
+    category: 'organizer',
+    u: 1,
+    manufacturer: 'Generic',
+    depthMm: 80,
+    weightKg: 0.60,
+    powerWatts: 0,
+    heatBtu: 0,
+    heatBtuPerHour: 0,
+    modelTag: '1U 5x D-RING ORGANIZER',
+    desc: '5 Adet Metal D-Ring kancalı 19" 1U yatay kablo düzenleyici organizer.',
+    ports: []
+  },
+  {
     id: 'organizer-1u-5ring',
     name: '1U 5-Metal-Ring Cable Organizer (Yatay Düzenleyici)',
     category: 'organizer',

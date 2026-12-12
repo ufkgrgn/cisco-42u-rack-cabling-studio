@@ -4,11 +4,11 @@ import {
   Cable,
   Loader2,
   Maximize2,
-  RotateCcw,
+  Minus, Plus, Focus,
   X,
-  ZoomIn,
-  ZoomOut,
+
 } from 'lucide-react';
+import { PortReadout } from './PortReadout';
 import { PixiCanvas } from '../../engine/canvas/PixiCanvas';
 import { engineBridge } from '../../engine/bridge/EngineBridge';
 import type { EngineStatus, SupportedRendererType } from '../../engine/canvas/types';
@@ -20,7 +20,7 @@ interface ValidationToastState {
   reason: string;
 }
 
-export const Viewport: React.FC = () => {
+export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysis' | 'cabling'; metrics?: boolean }> = ({ readOnly = false, mode = 'layout', metrics = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PixiCanvas | null>(null);
@@ -30,6 +30,8 @@ export const Viewport: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [pendingEndpoint, setPendingEndpoint] = useState<CableEndpoint | null>(null);
   const [validationToast, setValidationToast] = useState<ValidationToastState | null>(null);
+  const [opacity, setOpacity] = useState(100);
+  const hoveredPort = useSelectionStore(state => state.hoveredPort);
   const [hasMetrics, setHasMetrics] = useState<boolean>(false);
 
   const zoomBadgeRef = useRef<HTMLSpanElement>(null);
@@ -90,7 +92,7 @@ export const Viewport: React.FC = () => {
     let engine: PixiCanvas | null = null;
 
     const initEngine = async () => {
-      if (!canvasRef.current || !containerRef.current) return;
+      if (isCancelled || !canvasRef.current || !containerRef.current) return;
 
       try {
         setStatus('initializing');
@@ -98,7 +100,8 @@ export const Viewport: React.FC = () => {
           canvas: canvasRef.current,
           container: containerRef.current,
           preference: 'webgpu',
-          backgroundColor: 0x070a10,
+          backgroundAlpha: 0,
+          readOnly,
         });
         engineRef.current = engine;
 
@@ -179,7 +182,7 @@ export const Viewport: React.FC = () => {
       sel.select('device', endpoint.deviceInstanceId);
     });
 
-    initEngine();
+    queueMicrotask(() => void initEngine());
 
     return () => {
       isCancelled = true;
@@ -200,9 +203,30 @@ export const Viewport: React.FC = () => {
         engine = null;
       }
     };
-  }, []);
+  }, [readOnly, applyMetricsToDom]);
 
-  const showMetricsHud = status === 'ready' || hasMetrics;
+  const showMetricsHud = metrics && (status === 'ready' || hasMetrics);
+  useEffect(() => {
+    if (status === 'ready') {
+      engineRef.current?.setStudioMode?.(mode);
+      applyMetricsToDom();
+    }
+  }, [mode, status, applyMetricsToDom]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (status !== 'ready' || !engine?.sceneGraph || mode === 'analysis') return;
+    engine.sceneGraph.cableBatchRenderer.setDensity(mode === 'layout' ? .55 : opacity / 100);
+    engine.markDirty();
+  }, [status, mode, opacity]);
+
+  const zoom = (factor: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const screenX = el.clientWidth / 2, screenY = el.clientHeight / 2;
+    if (factor === 1) engineBridge.emit('camera:zoom-to', {factor, screenX, screenY});
+    else engineBridge.emit('camera:zoom', {factor, screenAnchorX: screenX, screenAnchorY: screenY});
+  };
 
   useEffect(() => {
     if (showMetricsHud) {
@@ -215,8 +239,7 @@ export const Viewport: React.FC = () => {
       ref={containerRef}
       data-testid="studio-viewport"
       data-engine-status={status}
-      className="flex-1 relative w-full h-full overflow-hidden select-none"
-      style={{ backgroundColor: 'var(--bg-inset)' }}
+      className="studio-workplane flex-1 relative w-full h-full overflow-hidden select-none"
     >
       {/* React 19 Owned Canvas Node */}
       <canvas
@@ -332,80 +355,30 @@ export const Viewport: React.FC = () => {
 
       {/* Floating Touch Controls HUD (44x44px touch targets for tablets) */}
       {status === 'ready' && (
-        <div className="absolute bottom-11 right-3 flex flex-col gap-1.5 z-10 select-none">
-          <div
-            className="flex flex-col backdrop-blur-md rounded-lg border shadow-xl overflow-hidden p-0.5 gap-0.5"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                const rect = containerRef.current?.getBoundingClientRect();
-                const cx = rect ? rect.width / 2 : 500;
-                const cy = rect ? rect.height / 2 : 400;
-                engineBridge.emit('camera:zoom', { factor: 1.25, screenAnchorX: cx, screenAnchorY: cy });
-              }}
-              title="Zoom In"
-              aria-label="Zoom In"
-              className="w-11 h-11 flex items-center justify-center rounded transition-colors cursor-pointer hover:opacity-80"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <ZoomIn className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const rect = containerRef.current?.getBoundingClientRect();
-                const cx = rect ? rect.width / 2 : 500;
-                const cy = rect ? rect.height / 2 : 400;
-                engineBridge.emit('camera:zoom', { factor: 0.8, screenAnchorX: cx, screenAnchorY: cy });
-              }}
-              title="Zoom Out"
-              aria-label="Zoom Out"
-              className="w-11 h-11 flex items-center justify-center rounded transition-colors cursor-pointer hover:opacity-80"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <ZoomOut className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                engineBridge.emit('camera:fit-all', undefined);
-              }}
-              title="Fit to Screen"
-              aria-label="Fit to Screen"
-              className="w-11 h-11 flex items-center justify-center rounded transition-colors cursor-pointer hover:opacity-80"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Maximize2 className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const rect = containerRef.current?.getBoundingClientRect();
-                const cx = rect ? rect.width / 2 : 500;
-                const cy = rect ? rect.height / 2 : 400;
-                engineBridge.emit('camera:zoom-to', { factor: 1.0, screenX: cx, screenY: cy });
-              }}
-              title="Reset Zoom (100%)"
-              aria-label="Reset Zoom"
-              className="w-11 h-11 flex items-center justify-center rounded transition-colors cursor-pointer hover:opacity-80"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
+        <div className="zoom-dock">
+          <button title="Zoom Out" aria-label="Zoom Out" onClick={() => zoom(.8)}><Minus /></button>
+          <button title="Reset Zoom (100%)" aria-label="Reset Zoom" onClick={() => zoom(1)}><span ref={zoomBadgeRef}>100%</span></button>
+          <button title="Zoom In" aria-label="Zoom In" onClick={() => zoom(1.25)}><Plus /></button>
+          <button title="Fit to Screen" aria-label="Fit to Screen" onClick={() => engineBridge.emit('camera:fit-all', undefined)}><Maximize2 />Fit</button>
+          <button title="Focus selected device or active rack" aria-label="Focus selected device or active rack" onClick={() => engineRef.current?.focusActiveRack()}><Focus />Focus</button>
         </div>
+      )}
+      {mode === 'analysis' && <div className="power-legend">Device power · W/U <i /> 0 – 500+</div>}
+      {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
+        Cable opacity
+        <input type="range" aria-label="Cable opacity" min={5} max={100} value={opacity}
+          onChange={event => setOpacity(Number(event.target.value))} />
+        {opacity}%
+      </label>}
+      {!readOnly && hoveredPort && mode !== 'analysis' && engineRef.current && containerRef.current && (
+        <PortReadout ep={hoveredPort} engine={engineRef.current} host={containerRef.current} />
       )}
 
       {/* Lightweight Metrics HUD */}
       {showMetricsHud && (
         <div
           data-testid="viewport-metrics-hud"
-          className="absolute bottom-3 right-3 flex items-center gap-1.5 pointer-events-none z-20 font-mono text-[10px]"
+          className="absolute bottom-20 right-3 flex items-center gap-1.5 pointer-events-none z-20 font-mono text-[10px]"
         >
           <span
             className="px-2 py-0.5 rounded border"
@@ -416,17 +389,6 @@ export const Viewport: React.FC = () => {
             }}
           >
             {rendererType.toUpperCase()}
-          </span>
-          <span
-            ref={zoomBadgeRef}
-            className="px-2 py-0.5 rounded border"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--accent)',
-            }}
-          >
-            100%
           </span>
           <span
             ref={racksBadgeRef}

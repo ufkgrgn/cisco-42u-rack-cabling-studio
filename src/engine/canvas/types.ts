@@ -7,6 +7,8 @@ export interface CanvasEngineOptions {
   container: HTMLElement;
   preference?: SupportedRendererType;
   backgroundColor?: number;
+  backgroundAlpha?: number;
+  readOnly?: boolean;
   antialias?: boolean;
   resolution?: number;
   autoDensity?: boolean;

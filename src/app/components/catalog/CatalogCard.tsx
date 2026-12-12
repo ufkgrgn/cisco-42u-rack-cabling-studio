@@ -1,3 +1,4 @@
+import { SwitchPreview } from './SwitchPreview';
 import React from 'react';
 import { DeviceCatalogItem } from '../../../core/types';
 import { engineBridge } from '../../../engine/bridge/EngineBridge';
@@ -85,13 +86,13 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
     <div
       data-device-id={item.id}
       onPointerDown={handlePointerDown}
-      className="p-2.5 rounded bg-[#161f30] border border-[#232f45] hover:border-sky-500/70 transition group cursor-grab active:cursor-grabbing select-none relative"
+      className="catalog-device p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-color)] hover:border-sky-500/70 transition group cursor-grab active:cursor-grabbing select-none relative"
     >
       {/* Top row: Title + Badges */}
       <div className="flex items-start justify-between gap-1.5">
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-semibold text-gray-200 group-hover:text-sky-400 transition truncate">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-sky-400 transition truncate">
               {item.name}
             </span>
             {item.isCustom && (
@@ -106,7 +107,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               </span>
             )}
           </div>
-          <div className="text-[10px] text-gray-400 mt-0.5 truncate">
+          <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
             {item.manufacturer} • <span className="capitalize">{item.category}</span>
             {item.powerWatts ? ` • ${item.powerWatts}W` : ''}
             {item.ports.length > 0 ? ` • ${item.ports.length} port` : ''}
@@ -126,14 +127,16 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-yellow-400 text-yellow-400' : ''}`} />
           </button>
 
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f2937] text-gray-300 font-mono font-bold">
+          <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#1f2937] text-gray-300 font-mono font-bold">
             {item.u}U
           </span>
         </div>
       </div>
 
+      {item.u === 1 && ['switch','fiber-switch','compact'].includes(item.category) &&
+        <SwitchPreview item={item} />}
       {/* Bottom row: Quick Mount & Custom Actions */}
-      <div className="mt-2 pt-1.5 border-t border-gray-800/80 flex items-center justify-between text-[11px]">
+      <div className="mt-auto pt-1 border-t border-[var(--border-color)] flex items-center justify-between text-[11px]">
         <div className="flex items-center gap-1">
           {item.isCustom && (
             <>
@@ -141,7 +144,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 type="button"
                 onClick={handleExportJson}
                 title="JSON İndir"
-                className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f2937] text-sky-400 hover:bg-[#374151] transition flex items-center gap-0.5"
+                className="text-[11px] px-1.5 py-0.5 rounded bg-[#1f2937] text-sky-400 hover:bg-[#374151] transition flex items-center gap-0.5"
               >
                 <Download className="w-2.5 h-2.5" />
                 JSON
@@ -150,7 +153,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 type="button"
                 onClick={handleExportYaml}
                 title="YAML İndir"
-                className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f2937] text-amber-400 hover:bg-[#374151] transition flex items-center gap-0.5"
+                className="text-[11px] px-1.5 py-0.5 rounded bg-[#1f2937] text-amber-400 hover:bg-[#374151] transition flex items-center gap-0.5"
               >
                 <Download className="w-2.5 h-2.5" />
                 YAML
@@ -180,7 +183,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             e.stopPropagation();
             onQuickMount(item.id, item.u);
           }}
-          className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-600/20 text-sky-400 hover:bg-sky-600 hover:text-white transition"
+          className="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-600/20 text-sky-400 hover:bg-sky-600 hover:text-white transition"
           title="Aktif kabindeki ilk boş slota yerleştir"
         >
           <PlusCircle className="w-3 h-3" />

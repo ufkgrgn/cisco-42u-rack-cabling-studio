@@ -169,7 +169,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
 
   if (!activeRack || !powerBudget) {
     return (
-      <div className="rounded-xl border border-[#374151] bg-[#111827] p-4 text-sm text-gray-300">
+      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-muted)]">
         Projede görüntülenecek kabin bulunamadı.
       </div>
     );
@@ -202,11 +202,11 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
   return (
     <section aria-label="Kabin ve cihaz listesi" className="space-y-3">
       {/* Rack Selector & Power / U Summary */}
-      <div className="rounded-xl border border-[#374151] bg-[#111827] p-3 space-y-3">
+      <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3">
         <div className="space-y-1.5">
           <label
             htmlFor="mobile-rack-select"
-            className="block text-xs font-semibold uppercase tracking-wider text-gray-400"
+            className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
           >
             Aktif Kabin
           </label>
@@ -215,7 +215,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
             aria-label="Kabin seçimi"
             value={activeRack.id}
             onChange={(e) => handleRackChange(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border border-[#374151] bg-[#0b0f19] px-3 py-2 text-sm font-medium text-white focus:border-[#049fd9] focus:outline-none"
+            className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
           >
             {project.racks.map((rack) => (
               <option key={rack.id} value={rack.id}>
@@ -226,23 +226,23 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-xs">
-          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
-            <div className="text-[11px] text-gray-400">U Doluluk</div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-white">
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
+            <div className="text-xs text-[var(--text-muted)]">U Doluluk</div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)]">
               {usedU} / {activeRack.totalU}U
             </div>
           </div>
-          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
-            <div className="flex items-center gap-1 text-[11px] text-gray-400">
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
+            <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
               <Zap className="h-3 w-3 text-amber-400" />
               <span>Toplam Güç</span>
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-white">
+            <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)]">
               {powerBudget.totalWatts} W
             </div>
           </div>
-          <div className="rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5">
-            <div className="text-[11px] text-gray-400">Akım / Isı</div>
+          <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
+            <div className="text-xs text-[var(--text-muted)]">Akım / Isı</div>
             <div className="mt-0.5 font-mono text-xs font-semibold text-sky-300">
               {powerBudget.totalAmps}A · {Math.round(powerBudget.totalBtuPerHour)} BTU
             </div>
@@ -263,7 +263,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
 
       {/* Top-to-Bottom Device List */}
       {sortedDevices.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#374151] bg-[#111827]/70 p-6 text-center text-sm text-gray-400">
+        <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)]/70 p-6 text-center text-sm text-[var(--text-muted)]">
           Bu kabinde henüz cihaz bulunmuyor.
         </div>
       ) : (
@@ -294,8 +294,8 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                 key={device.instanceId}
                 className={`rounded-xl border transition ${
                   isExpanded
-                    ? 'border-[#049fd9] bg-[#111827]'
-                    : 'border-[#374151] bg-[#111827]'
+                    ? 'border-[#049fd9] bg-[var(--bg-surface)]'
+                    : 'border-[var(--border-color)] bg-[var(--bg-surface)]'
                 }`}
               >
                 <button
@@ -305,33 +305,33 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                   className="flex w-full min-h-[56px] items-center justify-between gap-3 px-3 py-3 text-left focus:outline-none focus:ring-2 focus:ring-[#049fd9] rounded-xl"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="shrink-0 rounded-md border border-[#374151] bg-[#0b0f19] px-2 py-1 font-mono text-xs font-bold text-[#38bdf8]">
+                    <span className="shrink-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-inset)] px-2 py-1 font-mono text-xs font-bold text-[var(--accent)]">
                       {uLabel}
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-white">
+                        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           {displayName}
                         </span>
                         {device.face === 'rear' && (
-                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-xs font-medium text-slate-300">
                             Arka
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-400">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
                         <span className="inline-flex items-center gap-1 font-mono">
-                          <Cpu className="h-3 w-3 text-gray-500" />
+                          <Cpu className="h-3 w-3 text-[var(--text-muted)]" />
                           {occupiedPorts}/{portEntries.length} port
                         </span>
                         <span className="font-mono text-amber-300">{devicePower} W</span>
                         {device.assetTag && (
-                          <span className="font-mono text-gray-400">#{device.assetTag}</span>
+                          <span className="font-mono text-[var(--text-muted)]">#{device.assetTag}</span>
                         )}
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 text-gray-400">
+                  <span className="shrink-0 text-[var(--text-muted)]">
                     {isExpanded ? (
                       <ChevronUp className="h-5 w-5" />
                     ) : (
@@ -341,9 +341,9 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                 </button>
 
                 {isExpanded && (
-                  <div className="border-t border-[#374151] px-3 pb-3 pt-2.5 space-y-2.5">
+                  <div className="border-t border-[var(--border-color)] px-3 pb-3 pt-2.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-gray-400">
+                      <span className="text-xs font-medium text-[var(--text-muted)]">
                         Portlar ({filteredPorts.length}/{portEntries.length})
                       </span>
                       {portEntries.length > 0 && (
@@ -363,8 +363,8 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                                 onClick={() => setPortFilter(filterKey)}
                                 className={`min-h-[44px] rounded-lg px-2.5 text-xs font-medium transition ${
                                   active
-                                    ? 'bg-[#049fd9] text-white'
-                                    : 'bg-[#0b0f19] text-gray-300 border border-[#374151]'
+                                    ? 'bg-[var(--accent)] text-[var(--text-primary)]'
+                                    : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)]'
                                 }`}
                               >
                                 {labelMap[filterKey]}
@@ -376,7 +376,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                     </div>
 
                     {filteredPorts.length === 0 ? (
-                      <div className="rounded-lg bg-[#0b0f19] p-3 text-xs text-gray-400">
+                      <div className="rounded-lg bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-muted)]">
                         {portEntries.length === 0
                           ? 'Bu cihazda tanımlı port bulunmuyor.'
                           : 'Seçili filtreye uygun port yok.'}
@@ -398,38 +398,38 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                           return (
                             <li
                               key={`${face}-${port.id}`}
-                              className="flex flex-col gap-2 rounded-lg border border-[#374151] bg-[#0b0f19] p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                              className="flex flex-col gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5 sm:flex-row sm:items-center sm:justify-between"
                             >
                               <div className="min-w-0 space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-mono text-xs font-bold text-white">
+                                  <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
                                     {port.name}
                                   </span>
-                                  <span className="rounded bg-[#1f2937] px-1.5 py-0.5 font-mono text-[10px] text-gray-300">
+                                  <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-muted)]">
                                     {port.type.toUpperCase()}
                                   </span>
                                   {port.speed && (
-                                    <span className="font-mono text-[10px] text-sky-300">
+                                    <span className="font-mono text-xs text-sky-300">
                                       {port.speed}
                                     </span>
                                   )}
                                   {face === 'rear' && (
-                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
                                       Arka
                                     </span>
                                   )}
                                   <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
                                       isOccupied
                                         ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60'
-                                        : 'bg-gray-800 text-gray-300 border border-gray-700'
+                                        : 'bg-gray-800 text-[var(--text-muted)] border border-[var(--border-color)]'
                                     }`}
                                   >
                                     {isOccupied ? 'Dolu' : 'Boş'}
                                   </span>
                                 </div>
                                 {cable && peerText && (
-                                  <div className="flex items-center gap-1.5 text-xs text-gray-300">
+                                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                                     <span
                                       className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-white/30"
                                       style={{ backgroundColor: cable.color }}
@@ -445,7 +445,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                                   type="button"
                                   aria-label={`Portu izle: ${displayName} ${port.name}`}
                                   onClick={() => onTracePort(device.instanceId, port.id)}
-                                  className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#049fd9]/60 bg-[#049fd9]/15 px-3 text-xs font-semibold text-[#38bdf8] active:bg-[#049fd9]/30 sm:flex-initial"
+                                  className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#049fd9]/60 bg-[var(--accent)]/15 px-3 text-xs font-semibold text-[var(--accent)] active:bg-[var(--accent)]/30 sm:flex-initial"
                                 >
                                   <Route className="h-4 w-4" />
                                   <span>İzle</span>

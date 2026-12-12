@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 
 import { useProjectStore } from '../../../core/state/projectStore';
-import { catalogSearchEngine, getAllCatalogItems } from '../../../core/catalog/catalogRegistry';
+import { catalogSearchEngine } from '../../../core/catalog/catalogRegistry';
 import { CatalogFilterBar } from './CatalogFilterBar';
 import { VirtualizedCatalogList } from './VirtualizedCatalogList';
 import { CustomDeviceWizard } from '../wizard/CustomDeviceWizard';
@@ -84,7 +84,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
     });
   }, [searchQuery, category, manufacturer, uHeight, poeOnly, favoritesOnly, favorites, project.customCatalog]);
 
-  const totalCatalogCount = getAllCatalogItems().length;
+  const totalCatalogCount = catalogSearchEngine.totalItems;
 
   // File import handler
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -114,19 +114,19 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
       {/* Top Action Bar: Search + Custom Device + Import */}
       <div className="flex items-center gap-1.5 mb-2">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-gray-400" />
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
           <input
             type="text"
             placeholder="Donanım ara (Cisco, 48 port, PoE...)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-7 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-gray-200 placeholder-gray-400 focus:outline-none focus:border-sky-500"
+            className="w-full pl-8 pr-7 py-1.5 text-xs bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-primary)] placeholder-gray-400 focus:outline-none focus:border-sky-500"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-2 text-gray-400 hover:text-white"
+              className="absolute right-2 top-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -138,7 +138,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
           type="button"
           onClick={() => setIsWizardOpen(true)}
           title="Yeni Özel Donanım Sihirbazını Başlat"
-          className="px-2.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition whitespace-nowrap"
+          className="px-2.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-[var(--text-primary)] text-xs font-semibold flex items-center gap-1 shadow-sm transition whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Özel</span>
@@ -149,7 +149,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title="JSON veya YAML Donanım Dosyası İçe Aktar"
-          className="p-1.5 rounded bg-[#1f2937] hover:bg-[#374151] text-gray-300 border border-gray-600 transition"
+          className="p-1.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-color)] transition"
         >
           <Upload className="w-3.5 h-3.5" />
         </button>
@@ -179,12 +179,12 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
       />
 
       {/* Result Count Status */}
-      <div className="flex items-center justify-between text-[11px] text-gray-400 py-1.5 px-0.5 border-b border-gray-800">
+      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] py-1.5 px-0.5 border-b border-[var(--border-color)]">
         <span className="catalog-count">
           {filteredItems.length} / {totalCatalogCount} donanım
         </span>
         {hasActiveFilters && (
-          <span className="text-[10px] text-sky-400 font-mono">Filtrelendi</span>
+          <span className="text-xs text-sky-400 font-mono">Filtrelendi</span>
         )}
       </div>
 

@@ -100,28 +100,27 @@ export class EngineBridge {
   // --- Transient Subscriptions (Zero-React Updates) ---
 
   connectEngine(handlers: {
-    onRacksChanged: (racks: RackModel[]) => void;
+    onRacksChanged: (racks: RackModel[], catalogChanged: boolean) => void;
     onCablesChanged: (cables: CableRun[]) => void;
     onSelectionChanged: (type: SelectionType, id: string | null) => void;
   }): () => void {
-    const unsubRacks = useProjectStore.subscribe(
-      (state) => state.project.racks,
-      (racks) => handlers.onRacksChanged(racks)
-    );
-
-    const unsubCables = useProjectStore.subscribe(
-      (state) => state.project.cables,
-      (cables) => handlers.onCablesChanged(cables)
+    const unsubProject = useProjectStore.subscribe(
+      (state) => state.project,
+      (project, previous) => {
+        const catalogChanged = project.customCatalog !== previous.customCatalog;
+        if (project.racks !== previous.racks || catalogChanged) handlers.onRacksChanged(project.racks, catalogChanged);
+        else if (project.cables !== previous.cables) handlers.onCablesChanged(project.cables);
+      }
     );
 
     const unsubSelection = useSelectionStore.subscribe(
       (state) => ({ type: state.selectedType, id: state.selectedId }),
-      (sel) => handlers.onSelectionChanged(sel.type, sel.id)
+      (sel) => handlers.onSelectionChanged(sel.type, sel.id),
+      { equalityFn: (previous, next) => previous.type === next.type && previous.id === next.id }
     );
 
     this._unsubscribeStore = () => {
-      unsubRacks();
-      unsubCables();
+      unsubProject();
       unsubSelection();
     };
 

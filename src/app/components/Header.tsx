@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Command,
+  Search,
   Download,
   FileCode2,
   FileJson,
@@ -32,7 +32,7 @@ export interface HeaderProps {
 }
 
 const THEME_LABELS: Record<ThemeName, string> = {
-  dark: 'Dark',
+  dark: 'Graphite',
   light: 'Light',
   blueprint: 'Blueprint',
   'high-contrast': 'Contrast',
@@ -137,7 +137,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className="min-h-14 border-b flex items-center justify-between gap-2 px-3 lg:px-4 py-1.5 z-20 select-none shrink-0 max-w-full overflow-x-hidden"
+      className="studio-header min-h-14 border-b flex items-center justify-between gap-2 px-3 lg:px-4 py-1.5 z-20 select-none shrink-0 max-w-full overflow-x-hidden"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-color)',
@@ -155,21 +155,9 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Server className="w-5 h-5" />
         </div>
-        <div className="min-w-0">
-          <h1 className="text-xs lg:text-sm font-semibold tracking-wide flex items-center gap-2 truncate">
-            <span className="truncate">Cisco 42U Digital Rack Studio</span>
-            <span
-              className="hidden xl:inline-block text-[10px] px-1.5 py-0.5 rounded font-mono font-normal border shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--accent)',
-              }}
-            >
-              EIA-310-D
-            </span>
-          </h1>
-          <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+        <div className="brand-title min-w-0">
+          <h1 className="text-base font-semibold truncate">Rack Studio</h1>
+          <p className="text-[13px] truncate" style={{ color: 'var(--text-muted)' }}>
             {project.name}
           </p>
         </div>
@@ -233,8 +221,8 @@ export const Header: React.FC<HeaderProps> = ({
           className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
           style={buttonStyle}
         >
-          <Command className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-          <span className="hidden lg:inline">Commands</span>
+          <Search className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+          <span className="hidden lg:inline">Search</span>
           <kbd
             className="text-[10px] font-mono px-1 rounded border"
             style={{
@@ -319,7 +307,7 @@ export const Header: React.FC<HeaderProps> = ({
           style={buttonStyle}
         >
           <Download className="w-3.5 h-3.5" style={{ color: 'var(--status-ok)' }} />
-          <span className="hidden xl:inline">Export V3</span>
+          <span className="hidden xl:inline">Export</span>
           <span className="xl:hidden">V3</span>
         </button>
 
@@ -334,8 +322,8 @@ export const Header: React.FC<HeaderProps> = ({
           style={buttonStyle}
         >
           <FileJson className="w-3.5 h-3.5" style={{ color: 'var(--status-warn)' }} />
-          <span className="hidden xl:inline">Export V1</span>
-          <span className="xl:hidden">V1</span>
+          <span className="sr-only">Export V1</span>
+          <span className="sr-only">V1</span>
         </button>
 
         {/* Reset */}
@@ -360,7 +348,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-label="Reset Workspace"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Reset</span>
+          <span className="sr-only">Reset</span>
         </button>
       </div>
     </header>

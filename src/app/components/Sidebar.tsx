@@ -18,12 +18,13 @@ export interface SidebarProps {
   activeTab: SidebarTab;
   onSelectTab: (tab: SidebarTab) => void;
   className?: string;
+  catalogOnly?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
-  className = '',
+  className = '', catalogOnly = false,
 }) => {
   const project = useProjectStore((s) => s.project);
   const { executeCommand } = useHistoryStore();
@@ -43,8 +44,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const engineeringSummary = useMemo(() => {
-    return runEngineeringChecks(project, resolveCatalog).summary;
-  }, [project, resolveCatalog]);
+    return catalogOnly ? null : runEngineeringChecks(project, resolveCatalog).summary;
+  }, [project, resolveCatalog, catalogOnly]);
 
   const handleQuickMount = (catalogId: string, uHeight: number) => {
     if (!activeRack) return;
@@ -99,15 +100,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      data-testid="studio-sidebar"
-      className={`w-80 border-r flex flex-col min-h-0 overflow-hidden z-10 select-none shrink-0 ${className}`}
+      data-testid={catalogOnly ? "catalog-drawer" : "studio-sidebar"}
+      className={`w-64 xl:w-72 border-r flex flex-col min-h-0 overflow-hidden z-10 select-none shrink-0 ${className}`}
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-color)',
         color: 'var(--text-primary)',
       }}
     >
-      {/* Tab Navigation */}
+      {engineeringSummary && (
       <div
         role="tablist"
         aria-label="Sidebar sections"
@@ -206,6 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
+      )}
       {mountNotice && (
         <div
           role="alert"

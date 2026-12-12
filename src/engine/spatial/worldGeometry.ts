@@ -89,6 +89,13 @@ export interface DeviceWorldRect {
   readonly startU: number;
   readonly uHeight: number;
   readonly face: 'front' | 'rear';
+  /** Catalog category resolved during geometry build (undefined for unknown catalog IDs). */
+  readonly category?: DeviceCatalogItem['category'];
+  /**
+   * Organizer routing style: 'side' for D-ring units (cable must reach the rack
+   * side channel), 'direct' for brush / metal-ring / duct organizers.
+   */
+  readonly organizerMode?: 'side' | 'direct';
 }
 
 export interface PortWorldPosition {
@@ -120,6 +127,8 @@ export interface WorldGeometryIndex {
   readonly portsByKey: Map<string, PortWorldPosition>;
   readonly rackOrder: readonly string[];
 }
+
+export type PortLayoutCache = WeakMap<DeviceCatalogItem, Map<string, PortDefinition[]>>;
 
 export interface ResolveEndpointOptions {
   /**
@@ -175,6 +184,15 @@ function resolveCatalogItem(
     return resolver.get(catalogId);
   }
   return (resolver as Readonly<Record<string, DeviceCatalogItem>>)[catalogId];
+}
+
+/** D-ring organizers force a side-channel detour; other organizer types route directly. */
+function resolveOrganizerMode(item: DeviceCatalogItem): 'side' | 'direct' | undefined {
+  if (item.category !== 'organizer') return undefined;
+  const probe = `${item.id} ${item.modelTag ?? ''} ${item.name}`.toLowerCase();
+  return probe.includes('d-ring') || probe.includes('dring') || probe.includes('d ring')
+    ? 'side'
+    : 'direct';
 }
 
 function selectVisiblePorts(
@@ -347,19 +365,18 @@ export function computePortWorldPositions(
 export function buildWorldGeometryIndex(
   racks: readonly RackModel[],
   catalogResolver: CatalogResolver,
-  activeFace: 'front' | 'rear' = 'front'
+  activeFace: 'front' | 'rear' = 'front',
+  firstRackIndex = 0,
+  normalizedCache: PortLayoutCache = new WeakMap()
 ): WorldGeometryIndex {
   const racksById = new Map<string, RackWorldRect>();
   const devicesById = new Map<string, DeviceWorldRect>();
   const portsByKey = new Map<string, PortWorldPosition>();
   const rackOrder: string[] = new Array<string>(racks.length);
 
-  // Local memoization keyed by catalog item identity + uHeight + deviceFace
-  const normalizedCache = new WeakMap<DeviceCatalogItem, Map<string, PortDefinition[]>>();
-
   for (let rIdx = 0; rIdx < racks.length; rIdx++) {
     const rack = racks[rIdx]!;
-    const rackRect = computeRackWorldRect(rack, rIdx);
+    const rackRect = computeRackWorldRect(rack, firstRackIndex + rIdx);
     racksById.set(rack.id, rackRect);
     rackOrder[rIdx] = rack.id;
 
@@ -369,9 +386,17 @@ export function buildWorldGeometryIndex(
     for (let dIdx = 0; dIdx < devices.length; dIdx++) {
       const device = devices[dIdx]!;
       const deviceRect = computeDeviceWorldRect(rackRect, device);
-      devicesById.set(device.instanceId, deviceRect);
-
       const catalogItem = resolveCatalogItem(catalogResolver, device.catalogId);
+      devicesById.set(
+        device.instanceId,
+        catalogItem
+          ? {
+              ...deviceRect,
+              category: catalogItem.category,
+              organizerMode: resolveOrganizerMode(catalogItem),
+            }
+          : deviceRect
+      );
       if (!catalogItem) continue;
 
       const { ports, defaultFacing } = selectVisiblePorts(device, catalogItem, activeFace);

@@ -7,8 +7,10 @@
 
 import {
   buildWorldGeometryIndex,
+  computeRackWorldRect,
   makePortKey,
   type CatalogResolver,
+  type PortLayoutCache,
   type PortWorldPosition,
   type WorldGeometryIndex,
 } from '../spatial/worldGeometry';
@@ -86,6 +88,13 @@ function makeEndpointIdentityKey(ep: CableEndpoint): string {
   return `${ep.rackId}:${ep.deviceInstanceId}:${ep.face}:${ep.portId}`;
 }
 
+interface RackPortIndex {
+  readonly rack: RackModel;
+  readonly x: number;
+  readonly geometry: WorldGeometryIndex;
+  readonly tree: SpatialRTree<PortWorldPosition>;
+}
+
 export class PortInteractionController {
   private readonly _bridge: EngineBridge;
   private readonly _callbacks: PortInteractionCallbacks;
@@ -94,7 +103,8 @@ export class PortInteractionController {
   private readonly _defaultRoutingStyle: CableRoutingStyle;
   private readonly _strictValidation: boolean;
 
-  private readonly _portTree = new SpatialRTree<PortWorldPosition>(16);
+  private readonly _portTreesByRack = new Map<string, RackPortIndex>();
+  private readonly _portRackTree = new SpatialRTree<SpatialRTree<PortWorldPosition>>(8);
   private readonly _cableTree = new SpatialRTree<number>(16);
   private readonly _devicesByInstanceId = new Map<string, DeviceInstance>();
 
@@ -120,45 +130,80 @@ export class PortInteractionController {
   }
 
   /**
-   * Builds canonical WorldGeometryIndex and STR bulk-loads all visible ports
-   * into the port R-Tree for O(log N) hover and click hit-testing.
+   * Updates the active world's port index. Unchanged racks keep their own R-trees
+   * and world coordinates when another rack's devices move.
    */
   public rebuildPortIndex(
     racks: readonly RackModel[],
     catalog: CatalogResolver,
-    activeFace: 'front' | 'rear' = 'front'
+    activeFace: 'front' | 'rear' = 'front',
+    catalogChanged = false
   ): WorldGeometryIndex {
+    const previous = this._worldGeometry;
+    if (activeFace !== previous?.activeFace || catalog !== this._catalog || catalogChanged) {
+      this._portTreesByRack.clear();
+      this._devicesByInstanceId.clear();
+      this._worldGeometry = {
+        activeFace,
+        racksById: new Map(),
+        devicesById: new Map(),
+        portsByKey: new Map(),
+        rackOrder: [],
+      };
+    }
     this._catalog = catalog;
-    this._devicesByInstanceId.clear();
+    const geometry = this._worldGeometry!;
+    const layouts = racks.map((rack, index) => ({ rack, index, rect: computeRackWorldRect(rack, index) }));
+    const current = new Map(layouts.map((layout) => [layout.rack.id, layout]));
+    // Remove all stale rack data before inserting it at new positions. A device
+    // may move into a rack that is processed before its previous rack.
+    for (const [id, cached] of this._portTreesByRack) {
+      const next = current.get(id);
+      if (next && next.rack === cached.rack && next.rect.x === cached.x) continue;
+      this._portTreesByRack.delete(id);
+      geometry.racksById.delete(id);
+      for (const instanceId of cached.geometry.devicesById.keys()) {
+        geometry.devicesById.delete(instanceId);
+        this._devicesByInstanceId.delete(instanceId);
+      }
+      for (const key of cached.geometry.portsByKey.keys()) geometry.portsByKey.delete(key);
+    }
 
-    for (let r = 0; r < racks.length; r++) {
-      const rack = racks[r]!;
-      const devices = rack.devices;
-      if (!devices) continue;
-      for (let d = 0; d < devices.length; d++) {
-        const dev = devices[d]!;
-        this._devicesByInstanceId.set(dev.instanceId, dev);
+    const rackEntries: SpatialEntry<SpatialRTree<PortWorldPosition>>[] = [];
+    const layoutsByDevice: PortLayoutCache = new WeakMap();
+    for (const { rack, index, rect } of layouts) {
+      let cached = this._portTreesByRack.get(rack.id);
+      if (!cached) {
+        const local = buildWorldGeometryIndex([rack], catalog, activeFace, index, layoutsByDevice);
+        const entries: SpatialEntry<PortWorldPosition>[] = [];
+        for (const [key, port] of local.portsByKey) {
+          const halfW = port.width / 2;
+          const halfH = port.height / 2;
+          entries.push({
+            minX: port.x - halfW, minY: port.y - halfH,
+            maxX: port.x + halfW, maxY: port.y + halfH,
+            item: port,
+          });
+          geometry.portsByKey.set(key, port);
+        }
+        const tree = new SpatialRTree<PortWorldPosition>(16);
+        tree.load(entries);
+        cached = { rack, x: rect.x, geometry: local, tree };
+        this._portTreesByRack.set(rack.id, cached);
+        geometry.racksById.set(rack.id, rect);
+        for (const [key, device] of local.devicesById) geometry.devicesById.set(key, device);
+        for (const device of rack.devices) this._devicesByInstanceId.set(device.instanceId, device);
+      }
+      if (cached.tree.size) {
+        rackEntries.push({
+          minX: rect.x, minY: rect.y, maxX: rect.x + rect.width, maxY: rect.y + rect.height,
+          item: cached.tree,
+        });
       }
     }
-
-    const geometry = buildWorldGeometryIndex(racks, catalog, activeFace);
-    this._worldGeometry = geometry;
-
-    const entries: SpatialEntry<PortWorldPosition>[] = [];
-    for (const port of geometry.portsByKey.values()) {
-      const halfW = port.width * 0.5;
-      const halfH = port.height * 0.5;
-      entries.push({
-        minX: port.x - halfW,
-        minY: port.y - halfH,
-        maxX: port.x + halfW,
-        maxY: port.y + halfH,
-        item: port,
-      });
-    }
-
-    this._portTree.load(entries);
-    return geometry;
+    this._portRackTree.load(rackEntries);
+    this._worldGeometry = { ...geometry, rackOrder: racks.map((rack) => rack.id) };
+    return this._worldGeometry;
   }
 
   /**
@@ -233,7 +278,7 @@ export class PortInteractionController {
    * Priority: Port R-Tree > Cable R-Tree.
    * Emits hover events strictly on target transition (zero duplicate spam).
    */
-  public handlePointerMove(worldX: number, worldY: number, zoom: number): PointerMoveResult {
+  public handlePointerMove(worldX: number, worldY: number, zoom: number, pickPorts = true): PointerMoveResult {
     if (this._disposed || !Number.isFinite(worldX) || !Number.isFinite(worldY)) {
       return {
         hoveredPort: this._hoveredEndpoint,
@@ -242,7 +287,7 @@ export class PortInteractionController {
     }
 
     // 1. Port hit-test takes priority over cables
-    const hitPort = this._hitTestPort(worldX, worldY, zoom);
+    const hitPort = pickPorts ? this._hitTestPort(worldX, worldY, zoom) : null;
     if (hitPort) {
       const endpoint: CableEndpoint = {
         rackId: hitPort.rackId,
@@ -302,13 +347,17 @@ export class PortInteractionController {
    * - Cable hit -> selects cable in `useSelectionStore` and emits `'cable:select'`.
    * - Empty space -> clears active `pendingConnection` if present.
    */
-  public handlePointerDown(worldX: number, worldY: number, zoom: number): PointerDownResult {
+  public hasPortAt(worldX: number, worldY: number, zoom: number): boolean {
+    return this._hitTestPort(worldX, worldY, zoom) !== null;
+  }
+
+  public handlePointerDown(worldX: number, worldY: number, zoom: number, pickPorts = true): PointerDownResult {
     if (this._disposed || !Number.isFinite(worldX) || !Number.isFinite(worldY)) {
       return { action: 'none' };
     }
 
     // 1. Port picking takes priority
-    const hitPort = this._hitTestPort(worldX, worldY, zoom);
+    const hitPort = pickPorts ? this._hitTestPort(worldX, worldY, zoom) : null;
     if (hitPort) {
       const clickedEndpoint: CableEndpoint = {
         rackId: hitPort.rackId,
@@ -429,6 +478,21 @@ export class PortInteractionController {
     return { action: 'none' };
   }
 
+  public clearHover(): void {
+    if (this._hoveredPortKey !== null) {
+      this._hoveredEndpoint = null;
+      this._hoveredPortKey = null;
+      useSelectionStore.getState().setHoveredPort(null);
+      this._bridge.emit('port:hover', { endpoint: null });
+    }
+    if (this._hoveredCableId !== null) {
+      this._hoveredCableId = null;
+      this._bridge.emit('cable:hover', { cableId: null });
+      this._callbacks.onCableHighlightChange?.(null, this._selectedCableId);
+      this._callbacks.onDirty?.();
+    }
+  }
+
   public cancelPending(): void {
     if (this._pendingConnection === null) return;
     this._pendingConnection = null;
@@ -454,7 +518,7 @@ export class PortInteractionController {
   }
 
   public getIndexedPortCount(): number {
-    return this._portTree.size;
+    return this._worldGeometry?.portsByKey.size ?? 0;
   }
 
   public getIndexedCableCount(): number {
@@ -464,7 +528,8 @@ export class PortInteractionController {
   public dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    this._portTree.clear();
+    this._portRackTree.clear();
+    this._portTreesByRack.clear();
     this._cableTree.clear();
     this._devicesByInstanceId.clear();
     this._worldGeometry = null;
@@ -474,15 +539,17 @@ export class PortInteractionController {
     this._hoveredEndpoint = null;
     this._hoveredCableId = null;
     this._selectedCableId = null;
+    if (this._pendingConnection) useSelectionStore.getState().cancelConnection();
     this._pendingConnection = null;
   }
 
   private _hitTestPort(worldX: number, worldY: number, zoom: number): PortWorldPosition | null {
-    if (this._portTree.size === 0) return null;
+    if (this._portRackTree.size === 0) return null;
     const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     const pad = Math.min(12, Math.max(1, this._portHitPaddingScreenPx / safeZoom));
 
-    const candidates = this._portTree.queryPoint(worldX, worldY, pad);
+    const racks = this._portRackTree.queryPoint(worldX, worldY, pad);
+    const candidates = racks.flatMap((tree) => tree.queryPoint(worldX, worldY, pad));
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0] ?? null;
 

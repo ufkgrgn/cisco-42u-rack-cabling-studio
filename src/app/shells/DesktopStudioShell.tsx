@@ -1,14 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { X, Search, CircuitBoard, Cable, SlidersHorizontal, PackagePlus, Activity, FileInput } from 'lucide-react';
 import { Header } from '../components/Header';
-import { Toolbar } from '../components/Toolbar';
+import { Toolbar, type StudioMode } from '../components/Toolbar';
 import { Sidebar, type SidebarTab } from '../components/Sidebar';
-import { Viewport } from '../components/Viewport';
 import { StatusBar } from '../components/StatusBar';
 import { ContextualInspector } from '../components/inspector/ContextualInspector';
 import { VirtualizedCableSchedule } from '../components/schedule/VirtualizedCableSchedule';
 import type { ThemeName } from '../hooks/useTheme';
 import type { ViewportTier } from '../hooks/useViewportTier';
+import type { PersistenceStatus } from '../hooks/useProjectPersistence';
+
+const LazyViewport3D = lazy(async () => {
+  const mod = await import('../components/Viewport3D');
+  return { default: mod.Viewport3D };
+});
+
+const LazyViewport = lazy(() => import('../components/Viewport').then(({ Viewport }) => ({ default: Viewport })));
 
 export interface DesktopStudioShellProps {
   tier: Exclude<ViewportTier, 'mobile'>;
@@ -20,6 +27,9 @@ export interface DesktopStudioShellProps {
   onExportV3: () => void;
   onExportLegacyV1: () => void;
   initialSidebarTab?: SidebarTab;
+  renderMode?: '2d' | '3d';
+  onChangeRenderMode?: (mode: '2d' | '3d') => void;
+  persistenceStatus?: PersistenceStatus;
 }
 
 type RightRailTab = 'inspector' | 'schedule';
@@ -34,23 +44,30 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
   onExportV3,
   onExportLegacyV1,
   initialSidebarTab = 'catalog',
+  renderMode,
+  onChangeRenderMode,
+  persistenceStatus = 'opening',
 }) => {
+  const [mode, setMode] = useState<StudioMode>('layout');
+  const [metrics, setMetrics] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>(initialSidebarTab);
   const [rightRailTab, setRightRailTab] = useState<RightRailTab>('inspector');
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(false);
   const [isRightDrawerOpen, setIsRightDrawerOpen] = useState<boolean>(false);
+  const [internalRenderMode, setInternalRenderMode] = useState<'2d' | '3d'>('2d');
 
-  // Reset slide-over drawers when switching back to desktop tier
+  const activeRenderMode = renderMode ?? internalRenderMode;
+  const handleRenderModeChange = onChangeRenderMode ?? setInternalRenderMode;
+
+  // Close open drawers on breakpoint changes.
   useEffect(() => {
-    if (tier === 'desktop') {
-      setIsLeftDrawerOpen(false);
-      setIsRightDrawerOpen(false);
-    }
+    setIsLeftDrawerOpen(false);
+    setIsRightDrawerOpen(false);
   }, [tier]);
 
-  // Close tablet drawers on Escape if open
+  // Close drawers on Escape if open
   useEffect(() => {
-    if (tier !== 'tablet' || (!isLeftDrawerOpen && !isRightDrawerOpen)) return;
+    if (!isLeftDrawerOpen && !isRightDrawerOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsLeftDrawerOpen(false);
@@ -77,10 +94,12 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
     });
   };
 
-  // Avoid mounting duplicate ContextualInspector or VirtualizedCableSchedule instances when Sidebar displays them
-  const showDesktopInspector = sidebarTab !== 'inspector';
-  const effectiveRightTab: RightRailTab =
-    rightRailTab === 'inspector' && !showDesktopInspector ? 'schedule' : rightRailTab;
+  const chooseMode = (next: StudioMode) => {
+    setMode(next);
+    setIsLeftDrawerOpen(false);
+    setRightRailTab('inspector');
+    if (next === 'analysis' && tier === 'tablet') setIsRightDrawerOpen(true);
+  };
 
   return (
     <div
@@ -105,24 +124,64 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
 
       {/* Main Studio Body */}
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden relative">
-        {/* Desktop Fixed Left Sidebar */}
-        {tier === 'desktop' && (
-          <Sidebar activeTab={sidebarTab} onSelectTab={setSidebarTab} />
-        )}
+        {tier === 'desktop' && <>
+          <nav className="tool-rail" aria-label="Studio tools" data-testid="studio-sidebar">
+            <button title="Hardware library" aria-label="Hardware library" data-testid="sidebar-tab-catalog"
+              aria-expanded={isLeftDrawerOpen} onClick={() => { setSidebarTab('catalog'); handleToggleLeftDrawer(); }}>
+              <CircuitBoard />
+            </button>
+            <button title="Search (Ctrl+K)" aria-label="Search" onClick={onOpenCommandPalette}><Search /></button>
+            <button title="Custom device" aria-label="Custom device" onClick={() => { setSidebarTab('wizard'); setIsLeftDrawerOpen(true); }}><PackagePlus /></button>
+            <button title="NetBox YAML" aria-label="NetBox YAML" onClick={onOpenNetBoxImport}><FileInput /></button>
+            <hr />
+            {(['schedule', 'inspector'] as const).map(tab =>
+              <button key={tab} title={tab === 'schedule' ? 'Cable schedule' : 'Inspector'} aria-label={tab}
+                data-testid={'sidebar-tab-' + tab} aria-pressed={rightRailTab === tab}
+                onClick={() => { setIsLeftDrawerOpen(false); setRightRailTab(tab); }}>
+                {tab === 'schedule' ? <Cable /> : <SlidersHorizontal />}
+              </button>)}
+            {activeRenderMode === '2d' && <button className="mt-auto" title="Performance metrics" aria-label="Performance metrics"
+              aria-pressed={metrics} onClick={() => setMetrics(!metrics)}><Activity /></button>}
+          </nav>
+          {isLeftDrawerOpen && <div className="hardware-drawer">
+            <div className="panel-title">Hardware library<button aria-label="Close library" onClick={() => setIsLeftDrawerOpen(false)}><X size={16}/></button></div>
+            <Sidebar catalogOnly activeTab={sidebarTab} onSelectTab={setSidebarTab} className="flex-1" />
+          </div>}
+        </>}
 
         {/* Center Canvas Viewport & Toolbar */}
         <div
           className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden"
           style={{ backgroundColor: 'var(--bg-inset)' }}
         >
-          <Toolbar
+          <Toolbar mode={mode} onMode={chooseMode}
             viewportTier={tier}
             isLeftDrawerOpen={isLeftDrawerOpen}
             isRightDrawerOpen={isRightDrawerOpen}
             onToggleLeftDrawer={handleToggleLeftDrawer}
             onToggleRightDrawer={handleToggleRightDrawer}
+            renderMode={activeRenderMode}
+            onChangeRenderMode={handleRenderModeChange}
           />
-          <Viewport />
+          {activeRenderMode === '3d' ? (
+            <Suspense
+              fallback={
+                <div
+                  data-testid="viewer3d-suspense-fallback"
+                  className="flex-1 flex items-center justify-center text-xs"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  3D Görünüm Yükleniyor...
+                </div>
+              }
+            >
+              <LazyViewport3D />
+            </Suspense>
+          ) : (
+            <Suspense fallback={<div className="studio-workplane flex-1" role="status" aria-label="Loading 2D canvas" />}>
+              <LazyViewport mode={mode} metrics={metrics} />
+            </Suspense>
+          )}
         </div>
 
         {/* Desktop Fixed Right Inspector / Schedule Rail */}
@@ -130,75 +189,21 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
           <aside
             data-testid="desktop-right-rail"
             aria-label="Inspector and Schedule Rail"
-            className="w-80 shrink-0 border-l flex flex-col min-h-0 overflow-hidden z-10"
+            className="w-64 xl:w-72 shrink-0 border-l flex flex-col min-h-0 overflow-hidden z-10"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-color)',
             }}
           >
-            <div
-              className="flex border-b shrink-0"
-              style={{
-                borderColor: 'var(--border-color)',
-                backgroundColor: 'var(--bg-primary)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (sidebarTab === 'inspector') setSidebarTab('catalog');
-                  setRightRailTab('inspector');
-                }}
-                className="flex-1 py-2 text-xs font-medium border-b-2 transition cursor-pointer"
-                style={{
-                  borderColor:
-                    effectiveRightTab === 'inspector' ? 'var(--accent)' : 'transparent',
-                  color:
-                    effectiveRightTab === 'inspector'
-                      ? 'var(--accent)'
-                      : 'var(--text-muted)',
-                  backgroundColor:
-                    effectiveRightTab === 'inspector'
-                      ? 'var(--bg-surface)'
-                      : 'transparent',
-                }}
-              >
-                Inspector
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (sidebarTab === 'schedule') setSidebarTab('catalog');
-                  setRightRailTab('schedule');
-                }}
-                className="flex-1 py-2 text-xs font-medium border-b-2 transition cursor-pointer"
-                style={{
-                  borderColor:
-                    effectiveRightTab === 'schedule' ? 'var(--accent)' : 'transparent',
-                  color:
-                    effectiveRightTab === 'schedule'
-                      ? 'var(--accent)'
-                      : 'var(--text-muted)',
-                  backgroundColor:
-                    effectiveRightTab === 'schedule'
-                      ? 'var(--bg-surface)'
-                      : 'transparent',
-                }}
-              >
-                Schedule
-              </button>
+            <div className="panel-title">
+              {rightRailTab === 'schedule' ? 'Cable schedule' : mode === 'analysis' && activeRenderMode === '2d' ? 'Analysis' : 'Properties'}
+              <div className="studio-segment">
+                <button title="Properties" aria-label="Properties" aria-pressed={rightRailTab === 'inspector'} onClick={() => setRightRailTab('inspector')}><SlidersHorizontal size={15}/></button>
+                <button title="Cable schedule" aria-label="Cable schedule" aria-pressed={rightRailTab === 'schedule'} onClick={() => setRightRailTab('schedule')}><Cable size={15}/></button>
+              </div>
             </div>
-
             <div className="flex-1 min-h-0 overflow-hidden">
-              {effectiveRightTab === 'inspector' && showDesktopInspector ? (
-                <ContextualInspector />
-              ) : sidebarTab !== 'schedule' ? (
-                <VirtualizedCableSchedule />
-              ) : (
-                <div className="p-4 text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Cable schedule is active in the left sidebar.
-                </div>
-              )}
+              {rightRailTab === 'inspector' ? <ContextualInspector analysis={mode === 'analysis' && activeRenderMode === '2d'} /> : <VirtualizedCableSchedule />}
             </div>
           </aside>
         )}
@@ -283,14 +288,14 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">
-              <ContextualInspector />
+              <ContextualInspector analysis={mode === 'analysis' && activeRenderMode === '2d'} />
             </div>
           </div>
         )}
       </div>
 
       {/* Bottom Status Bar */}
-      <StatusBar />
+      <StatusBar persistenceStatus={persistenceStatus} />
     </div>
   );
 };

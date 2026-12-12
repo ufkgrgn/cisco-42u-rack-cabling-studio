@@ -5,6 +5,7 @@ import {
   createPortGlyph,
   getPortAtlasCacheSize,
   getPortGlyphSpec,
+  rj45Width,
   getPortGraphicsContext,
   resolvePortGlyphKey,
 } from '../../src/engine/scene/PortAtlas';
@@ -93,6 +94,38 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
 
   afterEach(() => {
     clearPortAtlasCache();
+  });
+
+  it('keeps RJ45 sockets at the same width across Catalyst 24/48 port pitches', () => {
+    expect(rj45Width(18.29)).toBe(rj45Width(10.85));
+    expect(rj45Width(18.29)).toBe(rj45Width(10.42));
+    expect(rj45Width(8)).toBeLessThan(8);
+  });
+
+  it('builds connector detail once on visible racks and releases it with the batch', () => {
+    const renderer = new CableBatchRenderer();
+    renderer.setGeometry(packTestCables([
+      {id:'c1',rackId:'r',color:0x318aff,points:[[30,10],[30,30],[60,30],[60,50]]},
+    ]));
+    const rack = renderer.getRackBatch('r')!;
+    const bounds = {minX:0,minY:0,maxX:100,maxY:100};
+    renderer.updateViewport({...bounds,minX:110,maxX:210},LODTier.DETAILED);
+    expect(renderer.batchLayer.children).toHaveLength(1);
+    renderer.updateViewport(bounds,LODTier.DETAILED,0);
+    expect(renderer.hasPendingFinish()).toBe(true);
+    expect(rack.renderable).toBe(true);
+    renderer.updateViewport(bounds,LODTier.DETAILED,Infinity);
+    expect(renderer.hasPendingFinish()).toBe(false);
+    const finish = renderer.batchLayer.children[1]!;
+    expect(rack.renderable).toBe(false);
+    expect(finish.visible).toBe(true);
+    renderer.updateViewport(bounds,LODTier.STANDARD);
+    expect(finish.visible).toBe(false);
+    renderer.updateViewport(bounds,LODTier.DETAILED);
+    expect(renderer.batchLayer.children[1]).toBe(finish);
+    renderer.setGeometry(null);
+    expect(finish.destroyed).toBe(true);
+    renderer.destroy();
   });
 
   describe('PortAtlas Shared GraphicsContext Cache', () => {
@@ -250,17 +283,21 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
 
       expect(renderer.overlayGraphics.context.instructions.length).toBe(0);
 
-      // Hover cab-1 only (halo + core = 2 stroke instructions)
+      // Hover cab-1 only (halo + core and two three-part endpoint markers)
       renderer.setHighlight('cab-1', null);
       expect(renderer.getBuildGeneration()).toBe(genBefore);
       expect(renderer.getRackBatch('rack_0')).toBe(batchRefBefore);
       expect(renderer.getRackBatch('rack_0')!.context.instructions.length).toBe(batchInstructionsBefore);
-      expect(renderer.overlayGraphics.context.instructions.length).toBe(2);
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(8);
 
-      // Hover cab-1 + select cab-2 (2 + 3 = 5 stroke instructions)
+      // Hover cab-1 + select cab-2 (five strokes plus four endpoint markers)
       renderer.setHighlight('cab-1', 'cab-2');
       expect(renderer.getBuildGeneration()).toBe(genBefore);
-      expect(renderer.overlayGraphics.context.instructions.length).toBe(5);
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(17);
+      expect(renderer.batchLayer.alpha).toBeLessThan(.2);
+      renderer.setCircuit(['cab-1','cab-2']);
+      renderer.setHighlight(null, 'cab-2');
+      expect(renderer.overlayGraphics.context.instructions.length).toBe(18);
       expect(renderer.overlayGraphics.alpha).toBe(1.0);
 
       // Clear highlights -> overlay becomes empty, base batches still untouched

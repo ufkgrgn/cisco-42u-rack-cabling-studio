@@ -6,8 +6,10 @@ import { ACCESSORIES } from './data/accessories';
 import { PDU_DEVICES } from './data/pduDevices';
 import { PATCH_PANELS } from './data/patchPanels';
 import { TRANSCEIVERS } from './data/transceivers';
+import legacyCatalog from './data/legacyCatalog.json';
 import { CatalogSearchEngine } from './search/CatalogSearchEngine';
 import {
+  assignParametricPortCoords,
   computeParametricPortGeometry,
   type ParametricPort
 } from './faceplateLayout';
@@ -19,15 +21,56 @@ import {
 
 export { TRANSCEIVERS };
 
+const legacyItems = legacyCatalog as DeviceCatalogItem[];
+const legacyBySku = new Map(legacyItems
+  .filter((item) => item.modelTag && item.ports.length && item.ports.every((port) => port.xPct !== undefined))
+  .map((item) => [item.modelTag!.toLowerCase(), item]));
+
+function alignSwitchFaceplate(item: DeviceCatalogItem): DeviceCatalogItem {
+  if (item.category !== 'switch' || !item.modelTag) return item;
+  const reference = legacyBySku.get(item.modelTag.toLowerCase());
+  if (!reference || reference.ports.length !== item.ports.length) return item;
+  const sameBanks = item.ports.every((port, index) =>
+    (port.type === 'rj45') === (reference.ports[index]?.type === 'rj45'));
+  if (!sameBanks) return item;
+  return {
+    ...item,
+    ports: item.ports.map((port, index) => {
+      const { xPct, yPct } = reference.ports[index]!;
+      return { ...port, xPct, yPct };
+    }),
+  };
+}
+
+// Include switch SKUs available only in the v1 library, keeping canonical IDs for duplicates.
+const skuKey = (item: DeviceCatalogItem) => (item.modelTag || item.name).toUpperCase().split(' ')[0]!;
+const knownModels = new Set(CISCO_DEVICES.map(skuKey));
+const additionalSwitches = legacyItems.filter(item => {
+  if (item.manufacturer !== 'Cisco' || !['switch','fiber-switch','compact'].includes(item.category)) return false;
+  const sku = skuKey(item);
+  if (knownModels.has(sku) || (!item.id.startsWith('cisco-m-') &&
+      legacyItems.some(other => other.id.startsWith('cisco-m-') && skuKey(other) === sku))) return false;
+  knownModels.add(sku);
+  return true;
+}).map(item => ({
+  ...item,
+  ports: assignParametricPortCoords(item.ports, item.u, {category:item.category,preserveExisting:true}),
+  rearPorts: assignParametricPortCoords(item.rearPorts ?? [], item.u, {category:item.category,preserveExisting:true,defaultFacing:'rear'}),
+}));
+
 // Master built-in catalog list containing all authoritative hardware definitions
 export const BUILT_IN_CATALOG: DeviceCatalogItem[] = [
-  ...CISCO_DEVICES,
+  ...CISCO_DEVICES.map(alignSwitchFaceplate),
+  ...additionalSwitches,
   ...SERVER_DEVICES,
   ...CABINET_MODELS,
   ...ACCESSORIES,
   ...PDU_DEVICES,
   ...PATCH_PANELS
 ];
+
+// Legacy keys can refer to different hardware or port IDs than a modern alias.
+let preferLegacyPorts = false;
 
 // Legacy alias map to guarantee 100% backward compatibility
 export const CATALOG_ALIASES: Record<string, string> = {
@@ -85,6 +128,9 @@ function initBuiltInRegistry(): void {
       });
     }
   }
+  for (const item of legacyItems) {
+    if (preferLegacyPorts || !catalogRegistry.has(item.id)) catalogRegistry.set(item.id, item);
+  }
 }
 
 initBuiltInRegistry();
@@ -129,7 +175,10 @@ export function registerCustomDevice(device: DeviceCatalogItem): void {
 /**
  * Synchronizes runtime custom devices from project state into catalog registry.
  */
-export function syncCustomCatalog(customCatalog?: Record<string, DeviceCatalogItem> | DeviceCatalogItem[]): void {
+export function syncCustomCatalog(
+  customCatalog?: Record<string, DeviceCatalogItem> | DeviceCatalogItem[],
+  legacyPortIds = preferLegacyPorts
+): void {
   // Clear any existing custom devices
   for (const [key, item] of catalogRegistry.entries()) {
     if (item.isCustom) {
@@ -137,6 +186,11 @@ export function syncCustomCatalog(customCatalog?: Record<string, DeviceCatalogIt
       catalogSearchEngine.removeCustomItem(key);
     }
   }
+  if (preferLegacyPorts !== legacyPortIds) {
+    catalogRegistry.clear();
+    preferLegacyPorts = legacyPortIds;
+  }
+  initBuiltInRegistry();
 
   // Re-register active custom items
   if (customCatalog) {

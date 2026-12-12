@@ -17,7 +17,7 @@ export const VirtualizedCatalogList: React.FC<VirtualizedCatalogListProps> = ({
   onToggleFavorite,
   onQuickMount,
   onDeleteCustom,
-  itemHeight = 78
+  itemHeight = 130
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState<number>(0);
@@ -84,14 +84,15 @@ export const VirtualizedCatalogList: React.FC<VirtualizedCatalogListProps> = ({
           className="space-y-1.5"
         >
           {visibleItems.map((item) => (
+            <div key={item.id} style={{height:itemHeight-6}}>
             <CatalogCard
-              key={item.id}
               item={item}
               isFavorite={favorites.has(item.id)}
               onToggleFavorite={onToggleFavorite}
               onQuickMount={onQuickMount}
               onDeleteCustom={onDeleteCustom}
             />
+            </div>
           ))}
         </div>
       </div>

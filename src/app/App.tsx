@@ -6,8 +6,8 @@ import { NetBoxImportModal } from './components/NetBoxImportModal';
 import { useTheme } from './hooks/useTheme';
 import { useViewportTier } from './hooks/useViewportTier';
 import { setupKeyboardShortcuts, useHistoryStore } from '../core/state/historyStore';
-import { IndexedDBStorageEngine } from '../core/persistence/indexeddb';
-import { useProjectStore, DEFAULT_INITIAL_PROJECT } from '../core/state/projectStore';
+import { useProjectPersistence } from './hooks/useProjectPersistence';
+import { useProjectStore } from '../core/state/projectStore';
 import { useSelectionStore } from '../core/state/selectionStore';
 import {
   exportProjectToJson,
@@ -34,9 +34,11 @@ export const App: React.FC = () => {
   const { theme, cycleTheme } = useTheme();
   const tier = useViewportTier();
   const setProject = useProjectStore((s) => s.setProject);
+  const persistenceStatus = useProjectPersistence();
 
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isNetBoxModalOpen, setIsNetBoxModalOpen] = useState(false);
+  const [renderMode, setRenderMode] = useState<'2d' | '3d'>('2d');
   const [appNotice, setAppNotice] = useState<{ kind: 'error' | 'info'; message: string } | null>(
     null
   );
@@ -68,36 +70,12 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // 3. Startup crash recovery from IndexedDB WAL
-  useEffect(() => {
-    if (typeof indexedDB === 'undefined') return;
-
-    const storage = new IndexedDBStorageEngine('current');
-    storage
-      .recoverOnStartup(DEFAULT_INITIAL_PROJECT)
-      .then((res) => {
-        if (res.recovered && res.project) {
-          console.log(`WAL Crash Recovery: Replayed ${res.replayedCount} operations.`);
-          setProject(res.project);
-          useSelectionStore.getState().setActiveRack(res.project.activeRackId);
-        }
-      })
-      .catch(console.error);
-
-    return () => {
-      storage.close();
-    };
-  }, [setProject]);
-
   const handleRequestImportProject = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
 
-  const handleImportFileChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
+  const importProjectFile = useCallback(
+    async (file: File) => {
       try {
         const content =
           typeof file.text === 'function'
@@ -126,12 +104,35 @@ export const App: React.FC = () => {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         showNotice('error', `Import failed: ${msg}`);
-      } finally {
-        e.target.value = '';
       }
     },
     [setProject, showNotice]
   );
+
+  const handleImportFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (file) void importProjectFile(file);
+  };
+
+  useEffect(() => {
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const file = event.dataTransfer?.files[0];
+      if (!file) return;
+      event.preventDefault();
+      if (file.name.toLowerCase().endsWith('.json')) void importProjectFile(file);
+      else showNotice('error', 'Select a Rack Studio JSON project.');
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [importProjectFile, showNotice]);
 
   const handleExportV3 = useCallback(async () => {
     try {
@@ -169,7 +170,7 @@ export const App: React.FC = () => {
             </div>
           }
         >
-          <LazyViewport />
+          <LazyViewport readOnly />
         </Suspense>
       </div>
     );
@@ -194,6 +195,9 @@ export const App: React.FC = () => {
           onRequestImportProject={handleRequestImportProject}
           onExportV3={handleExportV3}
           onExportLegacyV1={handleExportLegacyV1}
+          renderMode={renderMode}
+          onChangeRenderMode={setRenderMode}
+          persistenceStatus={persistenceStatus}
         />
       )}
 
@@ -213,6 +217,8 @@ export const App: React.FC = () => {
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
         onOpenNetBoxImport={() => setIsNetBoxModalOpen(true)}
+        renderMode={renderMode}
+        onToggleRenderMode={() => setRenderMode((prev) => (prev === '2d' ? '3d' : '2d'))}
       />
 
       {/* Global NetBox Device-Type YAML Import Modal */}
@@ -229,7 +235,7 @@ export const App: React.FC = () => {
         <div
           role={appNotice.kind === 'error' ? 'alert' : 'status'}
           data-testid="app-notice-toast"
-          className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium max-w-[90vw] truncate"
+          className="fixed bottom-24 pointer-events-none left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium max-w-[90vw] truncate"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor:

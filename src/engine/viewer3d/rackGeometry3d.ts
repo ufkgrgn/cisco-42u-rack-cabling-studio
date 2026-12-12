@@ -559,8 +559,8 @@ export function buildRacksAndDevices3D(
 
       const chassisMat = new THREE.MeshStandardMaterial({
         color: getCategoryChassisColor(category),
-        metalness: 0.78,
-        roughness: 0.28,
+        metalness: 0.46,
+        roughness: 0.44,
       });
       const chassisGeo = new THREE.BoxGeometry(innerChassisW, chassisH, chassisD);
       const chassisMesh = new THREE.Mesh(chassisGeo, chassisMat);
