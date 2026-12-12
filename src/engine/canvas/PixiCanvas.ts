@@ -5,7 +5,7 @@ import { getProjectIndexes } from '../../core/state/projectStore';
 import { installGroupPicker } from '../interaction/GroupPicker';
 import { CablePreview } from '../interaction/CablePreview';
 import { traceCircuitFromCable, traceCircuitFromPort } from '../../core/domain/circuitTrace';
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, Container, Graphics, Sprite } from 'pixi.js';
 import { Camera } from '../camera/Camera';
 import { CameraController } from '../camera/CameraController';
 import { SceneGraph, SceneViewportUpdateResult } from '../scene/SceneGraph';
@@ -20,6 +20,7 @@ import type {
   CableEndpointGeometry,
   CableRouteInput,
   CableRouteItem,
+  CableViewMode,
 } from '../cabling/types';
 import {
   makePortKey,
@@ -148,7 +149,8 @@ function getOrganizerIndex(geometry: WorldGeometryIndex): OrganizerIndex {
  */
 export function buildCableRouteInput(
   geometry: WorldGeometryIndex,
-  cables: readonly CableRun[]
+  cables: readonly CableRun[],
+  bundled = true
 ): CableRouteInput {
   const endpointsByKey: Record<string, CableEndpointGeometry> = {};
   const routeItems: CableRouteItem[] = [];
@@ -262,15 +264,21 @@ export function buildCableRouteInput(
       category: cable.category,
       routingStyle: cable.routingStyle,
     });
-    if (cable.extensions?.studioBundle!==false) bundles.add(routeItems[routeItems.length-1]!,
-      cable.from.deviceInstanceId,cable.to.deviceInstanceId,manual?.instanceId ?? '',exits);
+    if (cable.extensions?.studioBundle!==false) {
+      const item=routeItems[routeItems.length-1]!;
+      const sortKey=(from?.x ?? 0)+(to?.x ?? 0);
+      if (a && b && from && to && a.rackId===b.rackId && cable.routingStyle==='structured') {
+        bundles.add(item,cable.from.deviceInstanceId,cable.to.deviceInstanceId,manual?.instanceId ?? '',exits,sortKey);
+      } else if (a && b && from && to && a.rackId!==b.rackId && cable.routingStyle==='structured') {
+        bundles.add(item,cable.from.deviceInstanceId,cable.to.deviceInstanceId,'inter-rack',undefined,sortKey);
+      }
+    }
   }
   bundles.finish();
 
-  return {
-    cables: routeItems,
-    endpointsByKey,
-  };
+  return bundled
+    ? { cables: routeItems, endpointsByKey, options: { bundled: true } }
+    : { cables: routeItems, endpointsByKey };
 }
 
 /**
@@ -307,6 +315,7 @@ export class PixiCanvas {
   private _cachedCanvasRect: DOMRectReadOnly | null = null;
 
   private _isDirty = true;
+  private _cableViewMode: CableViewMode = 'realistic';
   private _rafResizeId: number | null = null;
   private _destroyed = false;
   private _cableSyncEpoch = 0;
@@ -424,7 +433,12 @@ export class PixiCanvas {
     });
 
     // Synchronize current project state (racks -> geometry -> cables)
-    if (!this._options.readOnly) this.sceneGraph.setActiveFace(useSelectionStore.getState().activeFace);
+    if (!this._options.readOnly) {
+      this.sceneGraph.setActiveFace(useSelectionStore.getState().activeFace);
+      this._cableViewMode = useSelectionStore.getState().cableViewMode;
+      this.sceneGraph.cableBatchRenderer.setViewMode(this._cableViewMode);
+      this.portInteraction.cablesHidden = this._cableViewMode === 'hidden';
+    }
     const currentProject = engineBridge.getProjectState().project;
     if (currentProject?.racks) {
       this.sceneGraph.syncRacks(currentProject.racks, catalogRegistry);
@@ -478,11 +492,51 @@ export class PixiCanvas {
   public onContext?: (point: {x:number;y:number}) => void;
   private dragPointer?: {x:number;y:number};
 
-  public filterCables(ids?: ReadonlySet<string>): void {
+  public magnifier=true;
+  public canPickPorts() {
+    const tier=this.sceneGraph?.lodManager.currentTier;
+    return this.studioMode!=='analysis' && (tier===LODTier.MICRO || tier===LODTier.DETAILED ||
+      (this.magnifier && this.studioMode==='cabling' && tier===LODTier.STANDARD));
+  }
+  private namesVisible=true;
+  private hiddenMedia=new Set<string>();
+  public isolation?:ReadonlySet<string>;
+
+  public setLayers(hidden:ReadonlySet<string>) {
+    this.magnifier=!hidden.has('lens');
+    this.namesVisible=!hidden.has('names');
+    const media=['copper','fiber','power','dac'];
+    const changed=media.some(k=>hidden.has(k)!==this.hiddenMedia.has(k));
+    this.hiddenMedia=new Set(media.filter(k=>hidden.has(k)));
+    this.sceneGraph?.cableBatchRenderer.setLabels(!hidden.has('labels'));
+    if (this.dragManager) {
+      this.dragManager.guidesEnabled=!hidden.has('guides');
+      this.dragManager.smartSnap=!hidden.has('snap');
+    }
+    this.applyNames();
+    if(changed) this.filterCables(this.isolation);
+    this.markDirty();
+  }
+
+  private applyNames() {
+    if (!this.sceneGraph) return;
+    for (const rack of this.sceneGraph.rackContainers.values())
+      for (const device of rack.deviceMap.values()) device.showName(this.namesVisible);
+  }
+
+  public filterCables(ids?: ReadonlySet<string>,refresh=true): void {
+    this.isolation=ids;
+    if (this.hiddenMedia.size) {
+      const visible=new Set<string>();
+      for (const c of engineBridge.getProjectState().project.cables) {
+        if (!this.hiddenMedia.has(c.category) && (!ids || ids.has(c.id))) visible.add(c.id);
+      }
+      ids=visible;
+    }
     if (!this.portInteraction) return;
     this.portInteraction.clearHover();
     this.portInteraction.visibleCables = ids;
-    this.sceneGraph?.cableBatchRenderer.setFilter(ids);
+    this.sceneGraph?.cableBatchRenderer.setFilter(ids,refresh);
     this.markDirty();
   }
 
@@ -538,7 +592,7 @@ export class PixiCanvas {
     this._unsubEvents.push(engineBridge.on('cabling:pending',()=>{ reset(); this.drawSelection(); }),engineBridge.on('viewport:change',reset),
       engineBridge.on('device:drag-end',()=>{ this.dragPointer = undefined; this.markDirty(); }),()=>preview.destroy());
     let gesture: { id: number; x: number; y: number; device?: DeviceContainer; moved: boolean; port: boolean; lastX: number; lastY: number } | undefined;
-    const pickPorts = () => this.studioMode !== 'analysis' && this.sceneGraph?.lodManager.currentTier === LODTier.DETAILED;
+    const pickPorts = () => this.canPickPorts();
     const deviceAt = (worldX: number, worldY: number) => {
       const rack = this.sceneGraph?.findRackAt(worldX, 0, worldY, 0);
       if (!rack) return;
@@ -698,12 +752,42 @@ export class PixiCanvas {
     this._unsubEvents.push(() => events.abort());
   }
 
+  // Warm the nearest visible rack in small idle slices. Never prepare an entire
+  // site at overview zoom, or issue an extra render to prime hidden layers.
+  private *prepareZoom(): Generator<void> {
+    if (!this.sceneGraph || !this.app || !this.camera || this._options.readOnly) return;
+    const {renderer}=this.app;
+    const {rackContainers,cableBatchRenderer}=this.sceneGraph;
+    const bounds=this.camera.getVisibleWorldBounds();
+    const center=bounds.left+bounds.width/2;
+    const distance=(rack:{x:number;rackWidth:number})=>Math.abs(rack.x+rack.rackWidth/2-center);
+    const rack=Array.from(rackContainers.values()).filter(r=>r.visible).sort((a,b)=>distance(a)-distance(b))[0];
+    if (!rack) return;
+    for (const dev of rack.deviceMap.values()) {
+      if (!dev.visible || dev.isDetailedBuilt) continue;
+      dev.ensureDetailedBuilt();
+      for(const child of dev.overviewView.children) if(child instanceof Graphics) renderer.graphicsContext.updateGpuContext(child.context);
+      for (const child of dev.detailedView.children) {
+        if (child instanceof Sprite) renderer.texture.initSource(child.texture.source);
+        else if (child instanceof Graphics) renderer.graphicsContext.updateGpuContext(child.context);
+      }
+      yield;
+    }
+    for(const child of rack.badgeContainer.children) if(child instanceof Graphics) renderer.graphicsContext.updateGpuContext(child.context);
+    for (const finish of cableBatchRenderer.prepareCloseUp()) {
+      if (finish) renderer.graphicsContext.updateGpuContext(finish.context);
+      yield;
+    }
+  }
+
   private setupTicker(): void {
     if (!this.app) return;
 
     // Detach PixiJS v8 default ticker render callback to prevent redundant 60fps rendering & double rendering
     this.app.ticker.remove(this.app.render, this.app);
 
+    let idleSince=0;
+    let preparation:Generator<void> | undefined;
     this.app.ticker.add((ticker) => {
       if (this._destroyed) return;
 
@@ -711,36 +795,46 @@ export class PixiCanvas {
       if (this.dragPointer) this.panDrag(dt);
       const cameraMoving = this.camera?.update(dt) ?? false;
 
-      if (cameraMoving || this._isDirty) {
-        const frameStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        let viewportStats: SceneViewportUpdateResult | null = null;
-
-        if (this.sceneGraph && this.camera && this.app) {
-          const w = this.app.renderer.width / this.app.renderer.resolution;
-          const h = this.app.renderer.height / this.app.renderer.resolution;
-          viewportStats = this.sceneGraph.updateViewport(w, h, this.camera.scale, (sx, sy) =>
-            this.camera!.screenToWorld(sx, sy)
-          );
+      if (!cameraMoving && !this._isDirty) {
+        if (idleSince && performance.now()-idleSince>80) {
+          preparation ??= this.prepareZoom();
+          if (preparation.next().done) {
+            preparation=undefined;
+            idleSince=0;
+          }
         }
-        if (this.camera && this.outlineZoom !== this.camera.zoom) this.drawSelection();
-        this.app?.render();
-        // Keep ticker active across frames while time-sliced DETAILED port builds remain queued
-        this._isDirty = this.sceneGraph?.hasPendingDetailBuilds() ?? false;
+        return;
+      }
+      preparation=undefined;
+      idleSince=performance.now();
+      const frameStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let viewportStats: SceneViewportUpdateResult | null = null;
 
-        const frameEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        this._lastFrameMs = Math.max(0, frameEnd - frameStart);
+      if (this.sceneGraph && this.camera && this.app) {
+        const w = this.app.renderer.width / this.app.renderer.resolution;
+        const h = this.app.renderer.height / this.app.renderer.resolution;
+        viewportStats = this.sceneGraph.updateViewport(w, h, this.camera.scale, (sx, sy) =>
+          this.camera!.screenToWorld(sx, sy)
+        );
+      }
+      if (this.camera && this.outlineZoom !== this.camera.zoom) this.drawSelection();
+      this.app?.render();
+      // Keep ticker active across frames while time-sliced DETAILED port builds remain queued
+      this._isDirty = this.sceneGraph?.hasPendingDetailBuilds() ?? false;
 
-        if (viewportStats && this.sceneGraph) {
-          this._metrics = {
-            lastFrameMs: this._lastFrameMs,
-            visibleRacks: viewportStats.culling.visibleRacks,
-            totalRacks: viewportStats.culling.totalRacks,
-            visibleCableBatches: viewportStats.cables.visibleBatches,
-            totalCables: viewportStats.cables.totalCables,
-            lodTier: this.sceneGraph.lodManager.currentTier,
-          };
-          engineBridge.emit('engine:metrics', { ...this._metrics });
-        }
+      const frameEnd = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this._lastFrameMs = Math.max(0, frameEnd - frameStart);
+
+      if (viewportStats && this.sceneGraph) {
+        this._metrics = {
+          lastFrameMs: this._lastFrameMs,
+          visibleRacks: viewportStats.culling.visibleRacks,
+          totalRacks: viewportStats.culling.totalRacks,
+          visibleCableBatches: viewportStats.cables.visibleBatches,
+          totalCables: viewportStats.cables.totalCables,
+          lodTier: this.sceneGraph.lodManager.currentTier,
+        };
+        engineBridge.emit('engine:metrics', { ...this._metrics });
       }
     });
   }
@@ -885,11 +979,25 @@ export class PixiCanvas {
     });
 
     this._unsubEvents.push(unsubFit, unsubToggleFace, unsubDragMove, unsubDragEnd, unsubViewportChange);
+
+    if (!this._options.readOnly) {
+      this._unsubEvents.push(useSelectionStore.subscribe(s => s.cableViewMode, mode => {
+        if (this._destroyed || mode === this._cableViewMode) return;
+        this._cableViewMode = mode;
+        this.sceneGraph?.cableBatchRenderer.setViewMode(mode);
+        if (this.portInteraction) {
+          this.portInteraction.cablesHidden = mode === 'hidden';
+          if (mode === 'hidden') this.portInteraction.clearHover();
+        }
+        this.markDirty();
+      }));
+    }
   }
 
   private syncRacks(racks: RackModel[], catalogChanged: boolean): void {
     if (!this.sceneGraph) return;
     this.sceneGraph.syncRacks(racks, catalogRegistry, catalogChanged);
+    if (!this.namesVisible) this.applyNames();
     if (this.studioMode === 'analysis') this.updatePowerMap();
     this.portInteraction?.rebuildPortIndex(racks, catalogRegistry, this.sceneGraph.activeFace, catalogChanged);
 
@@ -947,14 +1055,38 @@ export class PixiCanvas {
           return;
         }
         const {cableById}=getProjectIndexes(engineBridge.getProjectState().project);
-        this.sceneGraph.setCableGeometry({...packed,appearance:id=>{
-          const cable=cableById.get(id);
-          return cable ? cableAppearance(geometry,cable) : undefined;
-        }});
+        if (this.hiddenMedia.size) this.filterCables(this.isolation,false);
+        this.sceneGraph.setCableGeometry({
+          ...packed,
+          bundleEligible:id=>{
+            const cable=cableById.get(id);
+            return cable?.routingStyle==='structured' && cable.extensions?.studioBundle!==false && cable.from.face===cable.to.face;
+          },
+          appearance:id=>{
+            const cable=cableById.get(id);
+            return cable ? cableAppearance(geometry,cable) : undefined;
+          },
+        });
         const selection = useSelectionStore.getState();
         if (selection.selectedType === 'cable' || selection.selectedType === 'port') this.syncSelection(selection.selectedType, selection.selectedId);
         this.portInteraction.rebuildCableIndex(packed);
-        if (!this._options.readOnly) engineBridge.setRouteLookup(id=>this.sceneGraph?.cableBatchRenderer.routedLength(id));
+        if (!this._options.readOnly) engineBridge.setRouteLookup(id=>this.sceneGraph?.cableBatchRenderer.routedLength(id),rackId=>{
+          const rack=geometry.racksById.get(rackId);
+          const sides={left:[] as string[],right:[] as string[]};
+          if(!rack)return sides;
+          packed.cableIds.forEach((id,i)=>{
+            const c=cableById.get(id);
+            if(!c || c.routingStyle!=='structured' || (c.from.rackId!==rackId && c.to.rackId!==rackId))return;
+            const off=packed.vertexOffsets[i]!*2,stop=off+packed.vertexCounts[i]!*2;
+            for(let j=off+2;j<stop;j+=2){
+              const x=packed.vertices[j]!;
+              if(Math.abs(x-packed.vertices[j-2]!)>.1 || Math.abs(packed.vertices[j+1]!-packed.vertices[j-1]!)<1)continue;
+              if(Math.abs(x-rack.leftDuctX)<=26){sides.left.push(id);break;}
+              if(Math.abs(x-rack.rightDuctX)<=26){sides.right.push(id);break;}
+            }
+          });
+          return sides;
+        });
         this.markDirty();
       })
       .catch((err: unknown) => {
@@ -1023,10 +1155,10 @@ export class PixiCanvas {
     this.markDirty();
   }
 
-  private updatePowerMap(): void {
+  public updatePowerMap(): void {
     if (!this.sceneGraph) return;
     for (const rack of this.sceneGraph.rackContainers.values()) {
-      for (const device of rack.deviceMap.values()) device.showPower(this.studioMode === 'analysis');
+      for (const device of rack.deviceMap.values()) device.showPower(this.studioMode === 'analysis',useSelectionStore.getState().analysisLayer);
     }
   }
 

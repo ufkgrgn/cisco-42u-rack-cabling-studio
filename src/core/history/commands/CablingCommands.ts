@@ -51,6 +51,8 @@ export class SmartPatchCommand extends CableChange {
 }
 
 export type CableChanges=Partial<Pick<CableRun,'color'|'routingStyle'|'ductSide'|'purchaseLengthMeters'|'extensions'>>;
+export interface CableEditEntry { readonly cableId: string; readonly changes: CableChanges; }
+
 export class EditCableCommand extends CableChange {
   readonly name='Edit cable';
   private before?:CableChanges;
@@ -69,5 +71,68 @@ export class EditCableCommand extends CableChange {
     ctx.projectStore.setState(draft=>{draft.cables[at]=next;});
     this.applied=!reverse;
     return {success:true,affectedCableIds:[this.cableId],walDeltas:[{action:'CABLE_UPDATE',delta:{cable:next}}]};
+  }
+}
+
+export class BulkEditCablesCommand extends CableChange {
+  private before = new Map<string, CableChanges>();
+  constructor(private edits: readonly CableEditEntry[], readonly name = 'Edit cables') {super();}
+
+  execute(ctx:CommandContext):CommandExecutionResult {
+    if (!this.edits.length) return {success:false,error:'No cable edits'};
+    const cables:readonly CableRun[]=ctx.projectStore.getState().cables;
+    const indexById=new Map(cables.map((c,i)=>[c.id,i]));
+    const updates:Array<{at:number;next:CableRun}>=[];
+    const nextBefore=new Map<string,CableChanges>();
+    for (const {cableId,changes} of this.edits) {
+      const at=indexById.get(cableId);
+      const current=at!==undefined ? cables[at] : undefined;
+      if (!current || at===undefined || nextBefore.has(cableId)) {
+        return {success:false,error:'Cable selection changed or contains duplicate IDs'};
+      }
+      const keys=Object.keys(changes) as (keyof CableChanges)[];
+      if (!keys.length) continue;
+      nextBefore.set(cableId,Object.fromEntries(keys.map(key=>[key,current[key]])));
+      const next={...current,...changes};
+      for (const key of keys) if (next[key]===undefined) delete next[key];
+      updates.push({at,next});
+    }
+    if (!updates.length) return {success:false,error:'Cables unavailable'};
+    this.before=nextBefore;
+    ctx.projectStore.setState(draft=>{
+      for (const {at,next} of updates) draft.cables[at]=next;
+    });
+    this.applied=true;
+    return {
+      success:true,
+      affectedCableIds:updates.map(u=>u.next.id),
+      walDeltas:updates.map(u=>({action:'CABLE_UPDATE',delta:{cable:u.next}})),
+    };
+  }
+
+  undo(ctx:CommandContext):CommandExecutionResult {
+    if (!this.applied || !this.before.size) return {success:false,error:'Edits are not applied'};
+    const cables:readonly CableRun[]=ctx.projectStore.getState().cables;
+    const indexById=new Map(cables.map((c,i)=>[c.id,i]));
+    const restored:Array<{at:number;next:CableRun}>=[];
+    for (const [cableId,prev] of this.before) {
+      const at=indexById.get(cableId);
+      const current=at!==undefined ? cables[at] : undefined;
+      if (!current || at===undefined) return {success:false,error:'Cable selection changed'};
+      const keys=Object.keys(prev) as (keyof CableChanges)[];
+      const next={...current,...prev};
+      for (const key of keys) if (next[key]===undefined) delete next[key];
+      restored.push({at,next});
+    }
+    if (!restored.length) return {success:false,error:'Cables unavailable'};
+    ctx.projectStore.setState(draft=>{
+      for (const {at,next} of restored) draft.cables[at]=next;
+    });
+    this.applied=false;
+    return {
+      success:true,
+      affectedCableIds:restored.map(u=>u.next.id),
+      walDeltas:restored.map(u=>({action:'CABLE_UPDATE',delta:{cable:u.next}})),
+    };
   }
 }

@@ -85,9 +85,15 @@ export class EngineBridge {
     }
   }
 
+  private routeRevision = 0;
+  getRouteRevision = () => this.routeRevision;
+  subscribeRoutes = (notify:()=>void) => this.on('routes:change',notify);
   private lookup?: (id:string)=>number|undefined;
-  setRouteLookup(lookup?: (id:string)=>number|undefined) {
+  ductLookup?: (rackId:string)=>{left:string[];right:string[]};
+  setRouteLookup(lookup?: (id:string)=>number|undefined,ducts?:EngineBridge['ductLookup']) {
+    this.ductLookup=ducts;
     this.lookup=lookup;
+    this.routeRevision++;
     this.emit('routes:change',undefined);
   }
   routedLength(id:string) {return this.lookup?.(id);}

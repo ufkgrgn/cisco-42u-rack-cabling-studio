@@ -26,6 +26,7 @@ import {
   RACK_STRIDE_PX,
 } from '../../engine/spatial/worldGeometry';
 import { useTheme } from '../hooks/useTheme';
+import type { CableViewMode } from '../../engine/cabling/types';
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -164,6 +165,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onToggleRenderMode?.();
         },
       },
+      ...((['realistic', 'schematic', 'bundled', 'hidden'] as const).map((viewMode: CableViewMode) => ({
+        id: `cmd-cable-view-${viewMode}`,
+        category: 'Command' as const,
+        title: `Cable View: ${viewMode.charAt(0).toUpperCase() + viewMode.slice(1)}`,
+        subtitle: `Render 2D cables in ${viewMode} mode`,
+        keywords: `cable view mode ${viewMode} bundle hide realistic`,
+        execute: () => {
+          useSelectionStore.getState().setCableViewMode(viewMode);
+        },
+      }))),
       {
         id: 'cmd-cycle-theme',
         category: 'Command',

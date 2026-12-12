@@ -87,7 +87,8 @@ export class RackContainer extends Container {
     return this._powerBudget;
   }
 
-  public setLOD(tier: LODTier): void {
+  public setLOD(tier: LODTier, defer = false): void {
+    if (this._headerTitle) this._headerTitle.visible = tier !== LODTier.OVERVIEW;
     this.currentLOD = tier;
     switch (tier) {
       case LODTier.OVERVIEW:
@@ -96,6 +97,7 @@ export class RackContainer extends Container {
         this.badgeContainer.visible = true;
         break;
       case LODTier.STANDARD:
+      case LODTier.MICRO:
       case LODTier.DETAILED:
         this.railsGraphics.visible = true;
         this.uSlotsContainer.visible = true;
@@ -104,7 +106,7 @@ export class RackContainer extends Container {
     }
 
     for (const dev of this.deviceMap.values()) {
-      dev.setLOD(tier);
+      dev.setLOD(tier, false, defer);
     }
   }
 
@@ -337,49 +339,28 @@ export class RackContainer extends Container {
           ? 0xf59e0b
           : 0x38bdf8;
 
-    const badgeHeight = 192;
-    const badgeWidth = 520;
-    const badgeX = (this.rackWidth - badgeWidth) / 2;
-    const badgeY = Math.max(0, this.rackHeight / 2 - badgeHeight / 2);
-
+    // Place the summary below the plinth, leaving even a fully occupied rack unobscured.
+    const y = this.rackHeight;
     const g = new Graphics();
-    g.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, 8)
-      .fill({ color: 0x0f172a, alpha: 0.95 })
-      .stroke({ color: borderColor, width: 2 });
-
+    g.rect(0, y, this.rackWidth, 126).fill(0x192330);
+    g.rect(0, y, this.rackWidth, 4).fill(borderColor);
     this.badgeContainer.addChild(g);
-
-    const powerLine =
-      devices.length > 0
-        ? budget.pduUtilizationPct !== null
-          ? `Power: ${Math.round(budget.totalWatts)}W (${budget.totalAmps.toFixed(1)}A) · PDU ${Math.round(budget.pduUtilizationPct)}%`
-          : `Power: ${Math.round(budget.totalWatts)}W (${budget.totalAmps.toFixed(1)}A)`
-        : 'Power: 0W (0.0A)';
-
-    const thermalLine =
-      devices.length > 0
-        ? `Heat: ${Math.round(budget.totalBtuPerHour)} BTU/h · Max: ${rack.maxLoadKg || 1000} kg`
-        : `Heat: 0 BTU/h · Max: ${rack.maxLoadKg || 1000} kg`;
-
-    const text = new Text({
-      text: [
-        rack.name,
-        `${this.totalU}U Cabinet [${this.activeFace.toUpperCase()}]`,
-        `Devices: ${devices.length}`,
-        powerLine,
-        thermalLine,
-      ].join('\n'),
-      style: {
-        fill: 0xffffff,
-        fontSize: 15,
-        fontFamily: 'monospace',
-        fontWeight: 'bold',
-        align: 'center',
-        lineHeight: 28,
-      },
+    const pdu = budget.pduUtilizationPct === null ? '' : ' · PDU '+Math.round(budget.pduUtilizationPct)+'%';
+    const summary = new Text({
+      text: 'Devices: '+devices.length+' · Power: '+Math.round(budget.totalWatts)+'W'+
+        '\n'+Math.round(budget.totalBtuPerHour)+' BTU/h'+pdu+
+        '\n'+budget.totalAmps.toFixed(1)+' A · Max '+(rack.maxLoadKg || 1000)+' kg',
+      style: {fill:0xe0ebf6,fontSize:32,fontFamily:'monospace',lineHeight:38,align:'center'}
     });
-    text.anchor.set(0.5, 0.5);
-    text.position.set(this.rackWidth / 2, badgeY + badgeHeight / 2);
-    this.badgeContainer.addChild(text);
+    summary.anchor.set(.5);
+    summary.position.set(this.rackWidth/2,y+65);
+    this.badgeContainer.addChild(summary);
+    const title = new Text({
+      text: (rack.name.length>18 ? rack.name.slice(0,17)+'…' : rack.name)+' · '+this.totalU+'U '+this.activeFace.toUpperCase(),
+      style: {fill:0xe0ebf6,fontSize:30,fontFamily:'monospace',fontWeight:'bold'}
+    });
+    title.anchor.set(.5);
+    title.position.set(this.rackWidth/2,16);
+    this.badgeContainer.addChild(title);
   }
 }

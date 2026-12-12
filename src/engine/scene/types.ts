@@ -4,8 +4,13 @@
 
 export enum LODTier {
   OVERVIEW = 'overview', // scale < 0.35x: silhouettes, total badges, trunk ribbons
-  STANDARD = 'standard', // 0.35x <= scale < 1.0x: U slots, faceplates, major port outlines
-  DETAILED = 'detailed', // scale >= 1.0x: connector pins, LEDs, labels, port IDs
+  STANDARD = 'standard', // 0.35x <= scale < 0.9x: U slots, faceplates, major port outlines
+  MICRO = 'micro',
+  DETAILED = 'detailed', // scale >= 0.9x: connector pins, LEDs, labels, port IDs
+}
+
+export function detailed(tier:LODTier|null) {
+  return tier===LODTier.DETAILED || tier===LODTier.MICRO;
 }
 
 export interface RackLayoutOptions {

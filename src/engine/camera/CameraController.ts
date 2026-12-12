@@ -170,6 +170,7 @@ export class CameraController {
   private _onPointerDown = (e: PointerEvent): void => {
     this._stopInertia();
 
+    this._camera.stopMotion();
     this._activePointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,
@@ -408,8 +409,10 @@ export class CameraController {
     e.preventDefault();
     this._stopInertia();
 
-    const deltaX = Number.isFinite(e.deltaX) ? e.deltaX : 0;
-    const deltaY = Number.isFinite(e.deltaY) ? e.deltaY : 0;
+    // WheelEvent may represent pixels, lines or pages depending on the browser.
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (this._cachedRect?.height || 800) : 1;
+    const deltaX = Number.isFinite(e.deltaX) ? e.deltaX * unit : 0;
+    const deltaY = Number.isFinite(e.deltaY) ? e.deltaY * unit : 0;
     if (deltaX === 0 && deltaY === 0 && !e.ctrlKey) return;
 
     const rect = this._cachedRect;

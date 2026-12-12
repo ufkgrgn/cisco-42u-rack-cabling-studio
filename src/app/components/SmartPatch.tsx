@@ -3,19 +3,23 @@ import {ArrowRight, Cable, X} from 'lucide-react';
 import {catalogRegistry} from '../../core/catalog/catalogRegistry';
 import {getProjectIndexes,useProjectStore} from '../../core/state/projectStore';
 import {useSelectionStore} from '../../core/state/selectionStore';
-import {patchPorts,planPatch,type PatchRequest} from '../../core/domain/smartPatch';
+import {patchPorts,planPatch,stockLength,summarizeStockLengths,type PatchRequest} from '../../core/domain/smartPatch';
 import {SmartPatchCommand} from '../../core/history/commands/CablingCommands';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
+import {CableWorkerClient} from '../../engine/cabling/cableWorkerClient';
+import {buildCableRouteInput,type PixiCanvas} from '../../engine/canvas/PixiCanvas';
 
-export function SmartPatch() {
+type Props={engine:PixiCanvas|null};
+
+export function SmartPatch({engine}:Props) {
   const [open,setOpen]=useState(false);
   return <>
     <button className="patch-trigger" title="Smart Patch" onClick={()=>setOpen(true)}><Cable size={16}/>Smart Patch</button>
-    {open && <PatchDialog close={()=>setOpen(false)}/>}
+    {open && <PatchDialog engine={engine} close={()=>setOpen(false)}/>}
   </>;
 }
 
-function PatchDialog({close}:{close:()=>void}) {
+function PatchDialog({engine,close}:Props & {close:()=>void}) {
   const project=useProjectStore(s=>s.project);
   const face=useSelectionStore(s=>s.activeFace);
   const selected=useSelectionStore(s=>s.selectedPort?.deviceInstanceId ?? s.selectedId);
@@ -23,10 +27,12 @@ function PatchDialog({close}:{close:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [media,setMedia]=useState<PatchRequest['media']>('copper');
   const devices=useMemo(()=>{
+    const cache=new Map<string,ReturnType<typeof patchPorts>>();
     const options=project.racks.flatMap(r=>r.devices.flatMap(d=>{
       const item=catalogRegistry.get(d.catalogId);
       if (!item || d.face!==face) return [];
-      const ports=patchPorts(item,media);
+      const ports=cache.get(item.id) ?? patchPorts(item,media);
+      cache.set(item.id,ports);
       if (!ports.length) return [];
       return [{id:d.instanceId,ports,category:item.category,local:r.id===project.activeRackId,
         title:'U'+d.startU+' · '+(d.customLabel || d.hostname || item.modelTag || item.name)+' / '+r.name}];
@@ -40,6 +46,7 @@ function PatchDialog({close}:{close:()=>void}) {
   const [count,setCount]=useState(24);
   const [reverse,setReverse]=useState(false);
   const [color,setColor]=useState('#2563eb');
+  const [assignLengths,setAssignLengths]=useState(true);
   const [error,setError]=useState('');
   const chosen=devices.find(d=>d.id===selected);
   const source=devices.find(d=>d.id===src) ?? devices.find(d=>d.id===selected && d.category.includes('patch')) ??
@@ -47,10 +54,55 @@ function PatchDialog({close}:{close:()=>void}) {
   const others=devices.filter(d=>d!==source);
   const target=others.find(d=>d.id===dst) ?? others.find(d=>d===chosen) ??
     others.find(d=>d.category.includes('switch')) ?? others[0];
-  const request:PatchRequest={source:source?.id??'',target:target?.id??'',sourceStart:first,targetStart:last,
-    count,reverse,color,media};
-  const rows=planPatch(request,index,catalogRegistry);
+  const [side,setSide]=useState<'auto'|'left'|'right'>('auto');
+  const [excluded,setExcluded]=useState<number[]>([]);
+  const [focus,setFocus]=useState(0);
+  const sourceId=source?.id??'', targetId=target?.id??'';
+  const base=useMemo<PatchRequest>(()=>({
+    source:sourceId,target:targetId,sourceStart:first,targetStart:last,
+    count,reverse,color,media,excluded,ductSide:side==='auto'?undefined:side
+  }),[sourceId,targetId,first,last,count,reverse,color,media,excluded,side]);
+  const plan=useMemo(()=>planPatch(base,index,catalogRegistry),[base,index]);
+  const [preview,setPreview]=useState<{plan:typeof plan;lengths:Record<string,number>}>();
+  const worker=useRef<CableWorkerClient|null>(null);
+  useEffect(()=>()=>{worker.current?.dispose();worker.current=null;},[]);
+  useEffect(()=>{
+    if (!assignLengths || !plan.some(row=>row.cable)) return;
+    let current=true;
+    const timer=setTimeout(async()=>{
+      const lengths:Record<string,number>={};
+      try {
+        const geometry=engine?.portInteraction?.getWorldGeometry();
+        if (!geometry || geometry.activeFace!==face) return;
+        const proposed=plan.flatMap(row=>row.cable?[row.cable]:[]);
+        const input=buildCableRouteInput(geometry,[...project.cables,...proposed]);
+        worker.current ??= new CableWorkerClient();
+        const packed=await worker.current.route(input);
+        if (!current) return;
+        const lookup=new Map(proposed.map(c=>[c.id,c]));
+        packed.cableIds.forEach((id,i)=>{
+          const cable=lookup.get(id);
+          const length=stockLength(packed.lengthMeters[i]!);
+          if (cable && length) lengths[cable.from.portId+'->'+cable.to.portId]=length;
+        });
+      } catch {
+        // A failed preview must never assign a previous plan's lengths.
+      } finally {
+        if (current) setPreview({plan,lengths});
+      }
+    },100);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[engine,face,project,plan,assignLengths]);
+  const lengths=assignLengths && preview?.plan===plan ? preview.lengths : undefined;
+  const request=lengths ? {...base,purchaseLengths:lengths} : base;
+  const rows=useMemo(()=>lengths ? planPatch({...base,purchaseLengths:lengths},index,catalogRegistry) : plan,
+    [base,index,lengths,plan]);
   const ready=rows.flatMap(r=>r.cable?[r.cable]:[]);
+  const pending=assignLengths && ready.length>0 && !lengths;
+  const missing=lengths ? ready.length-Object.keys(lengths).length : 0;
+  const active=rows[focus] ?? rows[0];
+  const number=(name:string)=>name.match(/\d+$/)?.[0]?.padStart(2,'0') ?? name;
+  const lengthBreakdown=summarizeStockLengths(ready.flatMap(c=>c.purchaseLengthMeters?[c.purchaseLengthMeters]:[]));
   useEffect(()=>{
     const node=dialog.current!;
     node.showModal();
@@ -64,7 +116,7 @@ function PatchDialog({close}:{close:()=>void}) {
   }
   return <dialog ref={dialog} className="patch-dialog" aria-label="Smart Patch" onCancel={close}>
     <header><Cable size={19}/><strong>Smart Patch</strong><span className="patch-face">{face} face</span><button aria-label="Close Smart Patch" onClick={close}><X size={18}/></button></header>
-    <div className="patch-options">
+    <div className="patch-options" onChange={e=>{if ((e.target as HTMLInputElement).type!=='color') setExcluded([]);setError('');}}>
       <label>Media<select value={media} onChange={e=>{
         setMedia(e.target.value as PatchRequest['media']);setFirst(0);setLast(0);setSrc('');setDst('');setReverse(false);
       }}><option value="copper">Copper</option><option value="fiber">Fiber</option><option value="dac">DAC</option></select></label>
@@ -72,10 +124,11 @@ function PatchDialog({close}:{close:()=>void}) {
       <label>Order<select value={reverse?'reverse':'forward'} onChange={e=>{
         const rev=e.target.value==='reverse';setReverse(rev);setLast(rev ? (target?.ports.length??1)-1 : 0);
       }}><option value="forward">Ascending</option><option value="reverse">Reverse target</option></select></label>
+      <label>Side duct<select value={side} onChange={e=>setSide(e.target.value as typeof side)}><option value="auto">Auto</option><option value="left">Left</option><option value="right">Right</option></select></label>
       <label>Color<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>
     </div>
     {source && target ? <>
-      <div className="patch-ends">
+      <div className="patch-ends" onChange={()=>{setExcluded([]);setError('');}}>
         {([source,target] as const).map((dev,i)=><div key={i}>
           <label>{i?'Destination':'Source'}<select value={dev.id} onChange={e=>{
             const id=e.target.value;
@@ -88,12 +141,32 @@ function PatchDialog({close}:{close:()=>void}) {
           </select></label>
         </div>)}
       </div>
-      <div className="patch-preview">{rows.map((row,i)=><div key={i} data-skip={!!row.issue}>
-        <span>{row.from}</span><ArrowRight size={14}/><span>{row.to}</span>
-        <span>{row.issue ?? row.cable?.id}</span>
-      </div>)}</div>
-      <p role="status">{error || (rows.length ? ready.length+' ready · '+(rows.length-ready.length)+' skipped. Port numbering stays fixed.' : 'Choose 1–96 pairs.')}</p>
+      <div className="patch-summary">
+        <strong>Port mapping</strong>
+        <p role="status">{rows.length ? ready.length+' ready · '+(rows.length-ready.length)+' skipped' : 'Choose 1–96 pairs.'}</p>
+      </div>
+      <div className="patch-map" style={{'--wire':color} as React.CSSProperties}>
+        {rows.map((row,i)=>{
+          const locked=!!row.issue && row.issue!=='Excluded';
+          const description=row.from+' → '+row.to+' · '+(row.issue ?? row.cable?.id);
+          return <button key={i} type="button" aria-label={description} title={description}
+            aria-disabled={locked} aria-pressed={!!row.cable} data-state={locked?'locked':row.issue?'excluded':'ready'}
+            onFocus={()=>setFocus(i)} onMouseEnter={()=>setFocus(i)}
+            onClick={()=>{if (!locked) setExcluded(prev=>prev.includes(i)?prev.filter(n=>n!==i):[...prev,i]);}}>
+            <span>{number(row.from)}</span><i/><span>{number(row.to)}</span>
+          </button>;
+        })}
+      </div>
+      <div className="patch-readout">{active && <><strong>{active.from}</strong><ArrowRight size={14}/><strong>{active.to}</strong>
+        <span>{active.issue ?? active.cable?.id}{active.cable?.purchaseLengthMeters ? ' · '+active.cable.purchaseLengthMeters+' m':''}</span></>}
+      </div>
+      <div className="patch-hint">Click a pair to skip or restore it. Occupied ports stay locked. Numbering stays fixed.</div>
+      <div className="patch-stock">
+        <label className="patch-check"><input type="checkbox" checked={assignLengths} onChange={e=>setAssignLengths(e.target.checked)}/> Assign standard patch lengths</label>
+        {pending ? 'Routing…' : lengthBreakdown.map(b=><span key={b.meters}>{b.count} × {b.meters} m</span>)}
+      </div>
+      {(error || missing>0) && <div role="alert">{error || missing+' lengths unavailable. Disable length assignment to continue.'}</div>}
     </> : <p>Two devices with matching ports are required on the {face} face.</p>}
-    <footer><button onClick={close}>Cancel</button><button disabled={!ready.length} onClick={apply}>Connect {ready.length} pairs</button></footer>
+    <footer><button onClick={close}>Cancel</button><button disabled={!ready.length || pending || missing>0} onClick={apply}>Connect {ready.length} pairs</button></footer>
   </dialog>;
 }

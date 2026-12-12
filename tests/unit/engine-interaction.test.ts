@@ -1,5 +1,6 @@
-import { planPatch,stockLength,type PatchRequest } from '../../src/core/domain/smartPatch';
-import { EditCableCommand,SmartPatchCommand } from '../../src/core/history/commands/CablingCommands';
+import { planPatch,stockLength,summarizeStockLengths,type PatchRequest } from '../../src/core/domain/smartPatch';
+import { BulkEditCablesCommand,EditCableCommand,SmartPatchCommand } from '../../src/core/history/commands/CablingCommands';
+import { BundlePlanner } from '../../src/engine/cabling/bundles';
 import { getCommandContext } from '../../src/core/state/historyStore';
 import { routeDrop } from '../../src/engine/interaction/CableRouteDrag';
 import { cableAppearance } from '../../src/engine/scene/CableAppearance';
@@ -16,7 +17,7 @@ import { LODTier } from '../../src/engine/scene/types';
 import { EngineBridge } from '../../src/engine/bridge/EngineBridge';
 import { PixiCanvas, buildCableRouteInput } from '../../src/engine/canvas/PixiCanvas';
 import type { CableWorkerClient } from '../../src/engine/cabling/cableWorkerClient';
-import type { PackedCableGeometry } from '../../src/engine/cabling/types';
+import type { CableRouteItem, PackedCableGeometry } from '../../src/engine/cabling/types';
 import { routeCablesPacked } from '../../src/engine/cabling/cableRouter';
 import { buildWorldGeometryIndex, makePortKey } from '../../src/engine/spatial/worldGeometry';
 import { useProjectStore } from '../../src/core/state/projectStore';
@@ -281,6 +282,11 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
       count:4,reverse:false,color:'#0088ff',media:'copper'};
     const plan=planPatch(request,useProjectStore.getState().getIndexes(),catalog);
     expect(plan[1]?.issue).toBe('Occupied');
+    const partial=planPatch({...request,excluded:[0],ductSide:'right'},useProjectStore.getState().getIndexes(),catalog);
+    expect(partial[0]?.issue).toBe('Excluded');
+    expect(partial[1]?.issue).toBe('Occupied');
+    expect(partial[2]?.cable?.to.portId).toBe('ge3');
+    expect(partial[2]?.cable?.ductSide).toBe('right');
     const ready=plan.flatMap(r=>r.cable?[r.cable]:[]);
     expect(ready.map(c=>[c.id,c.from.portId,c.to.portId])).toEqual([
       ['CBL-002','p1','ge1'],['CBL-003','p3','ge3'],['CBL-004','p4','ge4']]);
@@ -307,6 +313,103 @@ describe('Phase 2 Wave 2: PortInteractionController & SceneGraph Cable Integrati
   it('rounds up stock lengths without rounding away a real overrun',()=>{
     expect([.3,.5,1.02,1.5,2.1,3.1,101,NaN].map(stockLength))
       .toEqual([.5,.5,1.5,1.5,3,5,undefined,undefined]);
+    expect(summarizeStockLengths([1.5, 1, 1.5, 0, NaN, 2])).toEqual([
+      { meters: 1, count: 1 },
+      { meters: 1.5, count: 2 },
+      { meters: 2, count: 1 },
+    ]);
+  });
+
+  it('assigns Smart Patch purchaseLengths and supports BulkEditCablesCommand undo/redo', () => {
+    const project = createTestProject([]);
+    loadProject(project);
+    const ctx = { ...getCommandContext(), catalogRegistry: catalog };
+    const request: PatchRequest = {
+      source: 'pp-1', target: 'sw-1', sourceStart: 0, targetStart: 0,
+      count: 2, reverse: false, color: '#0088ff', media: 'copper',
+      purchaseLengths: { 'p1->ge1': 1, 'p2->ge2': 1.5 },
+    };
+    const plan = planPatch(request, useProjectStore.getState().getIndexes(), catalog);
+    const ready = plan.flatMap(r => r.cable ? [r.cable] : []);
+    expect(ready.map(c => c.purchaseLengthMeters)).toEqual([1, 1.5]);
+
+    const patchCmd = new SmartPatchCommand(request, ready);
+    expect(patchCmd.execute(ctx).success).toBe(true);
+
+    for (const id of ['missing',ready[0]!.id]) {
+      const stale=new BulkEditCablesCommand([
+        {cableId:ready[0]!.id,changes:{purchaseLengthMeters:5}},
+        {cableId:id,changes:{purchaseLengthMeters:10}}
+      ]);
+      expect(stale.execute(ctx).success).toBe(false);
+      expect(useProjectStore.getState().getIndexes().cableById.get(ready[0]!.id)?.purchaseLengthMeters).toBe(1);
+    }
+    const bulk = new BulkEditCablesCommand([
+      { cableId: ready[0]!.id, changes: { ductSide: 'right', purchaseLengthMeters: 2 } },
+      { cableId: ready[1]!.id, changes: { ductSide: 'right', purchaseLengthMeters: 3 } },
+    ]);
+    const exec = bulk.execute(ctx);
+    expect(exec.success).toBe(true);
+    expect(exec.walDeltas).toHaveLength(2);
+    expect(useProjectStore.getState().getIndexes().cableById.get(ready[0]!.id)?.ductSide).toBe('right');
+    expect(useProjectStore.getState().getIndexes().cableById.get(ready[1]!.id)?.purchaseLengthMeters).toBe(3);
+
+    expect(bulk.undo(ctx).success).toBe(true);
+    expect(useProjectStore.getState().getIndexes().cableById.get(ready[0]!.id)?.ductSide).toBeUndefined();
+    expect(useProjectStore.getState().getIndexes().cableById.get(ready[1]!.id)?.purchaseLengthMeters).toBe(1.5);
+
+    expect(bulk.redo(ctx).success).toBe(true);
+    expect(useProjectStore.getState().getIndexes().cableById.get(ready[1]!.id)?.purchaseLengthMeters).toBe(3);
+  });
+
+  it('never bundles direct shared-organizer runs and bundles side-duct / inter-rack runs while keeping organizer rows separate', () => {
+    const planner = new BundlePlanner();
+    const r1: CableRouteItem = { id: 'c1', fromKey: 'a', toKey: 'b', color: '#2563eb', category: 'copper', routingStyle: 'structured', organizerYs: [100, 100] };
+    const r2: CableRouteItem = { id: 'c2', fromKey: 'a', toKey: 'b', color: '#2563eb', category: 'copper', routingStyle: 'structured', organizerYs: [100, 100] };
+    const d1: CableRouteItem = { id: 'd1', fromKey: 'p', toKey: 'q', color: '#2563eb', category: 'copper', routingStyle: 'structured', organizerYs: [100, 180] };
+    const d2: CableRouteItem = { id: 'd2', fromKey: 'p', toKey: 'q', color: '#2563eb', category: 'copper', routingStyle: 'structured', organizerYs: [100, 180] };
+    const inter1: CableRouteItem = { id: 'i1', fromKey: 'x', toKey: 'y', color: '#facc15', category: 'fiber', routingStyle: 'structured' };
+    const inter2: CableRouteItem = { id: 'i2', fromKey: 'x', toKey: 'y', color: '#facc15', category: 'fiber', routingStyle: 'structured' };
+    planner.add(r2, 'pp', 'sw', 'org1', undefined, 200);
+    planner.add(r1, 'pp', 'sw', 'org1', undefined, 100);
+    planner.add(d2, 'pp2', 'sw2', '', undefined, 200);
+    planner.add(d1, 'pp2', 'sw2', '', undefined, 100);
+    planner.add(inter1, 'sw1', 'sw2', 'inter-rack', undefined, 50);
+    planner.add(inter2, 'sw1', 'sw2', 'inter-rack', undefined, 60);
+
+    const bundles = planner.finish();
+    expect(bundles).toEqual([['d1', 'd2'], ['i1', 'i2']]);
+    expect(r1.bundleKey).toBeUndefined();
+    expect(r2.bundleKey).toBeUndefined();
+    expect(r1.organizerYs).not.toEqual(r2.organizerYs);
+    expect(d1.organizerYs).not.toEqual(d2.organizerYs);
+    expect(inter1.bundleKey).toBe(inter2.bundleKey);
+  });
+
+  it('ignores cable hits when cablesHidden is true while still picking ports', () => {
+    const cable: CableRun = {
+      id: 'cbl-hide-1',
+      from: { rackId: 'rack-1', deviceInstanceId: 'sw-1', portId: 'ge1', face: 'front' },
+      to: { rackId: 'rack-1', deviceInstanceId: 'pp-1', portId: 'p1', face: 'front' },
+      color: '#2563eb', category: 'copper', routingStyle: 'structured',
+    };
+    const project = createTestProject([cable]);
+    loadProject(project);
+    const controller = new PortInteractionController({ bridge });
+    const geometry = controller.rebuildPortIndex(project.racks, catalog, 'front');
+    const packed = routeCablesPacked(buildCableRouteInput(geometry, [cable]));
+    controller.rebuildCableIndex(packed);
+
+    const midIdx = packed.vertexOffsets[0]! + Math.floor(packed.vertexCounts[0]! / 2);
+    const mx = packed.vertices[midIdx * 2]!;
+    const my = packed.vertices[midIdx * 2 + 1]!;
+    expect(controller.handlePointerMove(mx, my, 1.0, false).hoveredCableId).toBe('cbl-hide-1');
+
+    controller.cablesHidden = true;
+    expect(controller.handlePointerMove(mx, my, 1.0, false).hoveredCableId).toBeNull();
+    const port = geometry.portsByKey.get(makePortKey('sw-1', 'ge1'))!;
+    expect(controller.handlePointerMove(port.x, port.y, 1.0, true).hoveredPort?.portId).toBe('ge1');
+    controller.dispose();
   });
 
   it('tracks views separately, ignores jitter and branches after navigating back',()=>{

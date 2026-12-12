@@ -12,9 +12,11 @@ import { getProjectIndexes, useProjectStore } from '../../core/state/projectStor
 import { endpointTitle, PortReadout } from './PortReadout';
 import { PixiCanvas } from '../../engine/canvas/PixiCanvas';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { BundleMenu } from './WorkspaceControls';
 import { SmartPatch } from './SmartPatch';
 import { CanvasTools } from './CanvasTools';
 import { engineBridge } from '../../engine/bridge/EngineBridge';
+import type { CableViewMode } from '../../engine/cabling/types';
 import type { EngineStatus, SupportedRendererType } from '../../engine/canvas/types';
 import type { CableEndpoint } from '../../core/types';
 import { useSelectionStore } from '../../core/state/selectionStore';
@@ -37,8 +39,17 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
     endpointTitle(pendingEndpoint,getProjectIndexes(useProjectStore.getState().project)).port,[pendingEndpoint]);
   const [validationToast, setValidationToast] = useState<ValidationToastState | null>(null);
   const [opacity, setOpacity] = useState(100);
+  const analysisLayer=useSelectionStore(s=>s.analysisLayer??'power');
+  useEffect(()=>{
+    if(mode==='analysis'){
+      engineRef.current?.updatePowerMap();
+      engineRef.current?.markDirty();
+    }
+  },[analysisLayer,mode]);
   const projectId=useProjectStore(s=>s.project.id);
   const hoveredPort = useSelectionStore(state => state.hoveredPort);
+  const cableViewMode = useSelectionStore(state => state.cableViewMode);
+  const setCableViewMode = useSelectionStore(state => state.setCableViewMode);
   const [hasMetrics, setHasMetrics] = useState<boolean>(false);
 
   const zoomBadgeRef = useRef<HTMLSpanElement>(null);
@@ -165,6 +176,8 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
 
     const unsubMetrics = engineBridge.on('engine:metrics', (metrics) => {
       if (isCancelled) return;
+      const badge = zoomBadgeRef.current;
+      if (badge && badge.dataset.lod !== metrics.lodTier) badge.dataset.lod = metrics.lodTier;
       latestMetricsRef.current = {
         visibleRacks: metrics.visibleRacks,
         totalRacks: metrics.totalRacks,
@@ -377,8 +390,43 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           <button title="Focus selected device or active rack" aria-label="Focus selected device or active rack" onClick={() => engineRef.current?.focusActiveRack()}><Focus />Focus</button>
         </div>
       )}
-      {mode === 'analysis' && <div className="power-legend">Device power · W/U <i /> 0 – 500+</div>}
-      {mode==='cabling' && !readOnly && !pendingEndpoint && status==='ready' && <SmartPatch/>}
+      {mode === 'analysis' && <div className="power-legend" style={{pointerEvents:'auto'}}>
+        <select aria-label="Analysis map" value={analysisLayer} onChange={e=>useSelectionStore.setState({analysisLayer:e.target.value as typeof analysisLayer})}>
+          <option value="power">Device power · W/U</option><option value="vlan">Port VLANs</option><option value="poe">PoE budget</option>
+        </select>
+        {analysisLayer==='power'?<><i/>0 – 500+</>:analysisLayer==='poe'?'Green <80% · Amber ≥80% · Red >100%':'Configured ports'}
+      </div>}
+      {mode==='cabling' && !pendingEndpoint && status==='ready' && (
+        <div className="studio-segment cable-view-modes" role="group" aria-label="Cable view mode">
+          {([
+            ['realistic', 'Realistic'],
+            ['schematic','Schematic'],
+            ['bundled', 'Bundled'],
+            ['hidden', 'Hidden'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={cableViewMode === id}
+              onClick={() => setCableViewMode(id as CableViewMode)}
+            >
+              {label}
+            </button>
+          ))}
+          {cableViewMode==='bundled' && engineRef.current?.sceneGraph &&
+            <BundleMenu engine={engineRef.current} renderer={engineRef.current.sceneGraph.cableBatchRenderer}/>}
+        </div>
+      )}
+      {mode==='layout' && cableViewMode!=='realistic' && !pendingEndpoint && status==='ready' && (
+        <button
+          type="button"
+          className="cable-mode-badge"
+          onClick={() => setCableViewMode('realistic')}
+        >
+          Cables: {cableViewMode} · Show realistic
+        </button>
+      )}
+      {mode==='cabling' && !readOnly && !pendingEndpoint && status==='ready' && <SmartPatch engine={engineRef.current}/>}
       {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
         Cable opacity
         <input type="range" aria-label="Cable opacity" min={5} max={100} value={opacity}

@@ -274,7 +274,7 @@ function printHumanReport(report) {
       [`hitTestPackedCables (${report.meta.queries}x)`, s.hitTestPackedCables],
       ['SceneGraph.syncRacks + setCableGeometry', s.sceneInitialBuild],
       ['SceneGraph.updateViewport steady pan (culling+LOD+cables)', s.updateViewportPanZoom],
-      ['SceneGraph.updateViewport LOD tier transition (3x)', s.lodTransition],
+      ['SceneGraph.updateViewport LOD tier transition (4x)', s.lodTransition],
     ];
     for (const [label, stats] of rows) {
       console.log(
@@ -450,6 +450,7 @@ async function main() {
         { name: 'overview', zoom: 0.25, span: worldWidth },
         { name: 'standard', zoom: 0.75, span: worldWidth },
         { name: 'detailed', zoom: 1.25, span: Math.min(worldWidth, 10 * 754) },
+        { name: 'micro', zoom: 2.5, span: Math.min(worldWidth, 5 * 754) },
       ];
       const framesPerPhase = Math.max(10, Math.floor(opts.panFrames / phases.length));
       const panSamples = [];

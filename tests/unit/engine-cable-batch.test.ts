@@ -102,6 +102,27 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
     expect(rj45Width(8)).toBeLessThan(8);
   });
 
+  it('resumes idle cable preparation on zoom without showing partial work or rebuilding the base', () => {
+    const renderer=new CableBatchRenderer();
+    renderer.setGeometry(packTestCables([
+      {id:'a',rackId:'r',color:0x318aff,points:[[30,10],[30,30],[60,30],[60,50]]},
+    ]));
+    const bounds={minX:0,minY:0,maxX:100,maxY:100};
+    renderer.updateViewport(bounds,LODTier.STANDARD);
+    const generation=renderer.getBuildGeneration();
+    const idle=renderer.prepareCloseUp();
+    expect(idle.next().done).toBe(false);
+    const finish=renderer.batchLayer.children[1]!;
+    expect(finish.visible).toBe(false);
+    renderer.updateViewport(bounds,LODTier.DETAILED,0);
+    expect(renderer.getRackBatch('r')?.renderable).toBe(true);
+    renderer.updateViewport(bounds,LODTier.DETAILED,Infinity);
+    expect(renderer.batchLayer.children[1]).toBe(finish);
+    expect(finish.visible).toBe(true);
+    expect(renderer.getBuildGeneration()).toBe(generation);
+    renderer.destroy();
+  });
+
   it('builds connector detail once on visible racks and releases it with the batch', () => {
     const renderer = new CableBatchRenderer();
     renderer.setGeometry(packTestCables([
@@ -360,6 +381,73 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
       // Destroy cleanly
       renderer.destroy();
       expect(renderer.destroyed).toBe(true);
+    });
+
+    it('does not bundle port drops, disjoint spans, excluded runs or mixed media',()=>{
+      const renderer=new CableBatchRenderer();
+      renderer.setViewMode('bundled');
+      const data=packTestCables([
+        {id:'a',rackId:'r',color:1,points:[[10,0],[10,60],[100,60]]},
+        {id:'b',rackId:'r',color:2,points:[[12,0],[12,60],[100,60]],categoryCode:1},
+        {id:'c',rackId:'r',color:3,points:[[14,0],[14,100],[100,100]]},
+        {id:'d',rackId:'r',color:4,points:[[140,60],[220,60]]},
+        {id:'e',rackId:'r',color:5,points:[[14,60],[80,60]]},
+      ]);
+      renderer.setGeometry({...data,bundleEligible:id=>id!=='e'});
+      expect(renderer.getBundles()).toHaveLength(0);
+      renderer.setGeometry(data);
+      expect(renderer.getBundles()).toMatchObject([{ids:['a','e'],start:14,end:80}]);
+      renderer.destroy();
+    });
+
+    it('keeps realistic rendering in bundled mode, sleeves shared organizer and rail sections, and supports hidden mode', () => {
+      const renderer = new CableBatchRenderer();
+      // 1. Horizontal runs can share a sleeve even without a long rail.
+      const orgOnly: CableRenderBatchData = {
+        ...packTestCables([
+          { id: 'o1', rackId: 'rack_0', color: 0x2563eb, points: [[100, 100], [100, 120], [220, 120], [220, 140]] },
+          { id: 'o2', rackId: 'rack_0', color: 0x2563eb, points: [[120, 100], [120, 123], [240, 123], [240, 140]] },
+        ]),
+      };
+      renderer.setGeometry(orgOnly);
+      renderer.setViewMode('bundled');
+      expect(renderer.getBundles()).toMatchObject([{vertical:false,ids:['o1','o2'],start:120,end:220}]);
+      renderer.setFilter(new Set(['o1']));
+      expect(renderer.getBundles()).toHaveLength(0);
+      renderer.setFilter(undefined);
+      expect(renderer.getBundles()).toHaveLength(1);
+
+      // 2. Vertical side-duct cables draw Velcro straps in bundled mode while keeping realistic DETAIL finish
+      const railData: CableRenderBatchData = {
+        ...packTestCables([
+          { id: 'c1', rackId: 'rack_0', color: 0x2563eb, points: [[100, 100], [26, 100], [26, 260], [100, 260]] },
+          { id: 'c2', rackId: 'rack_0', color: 0x2563eb, points: [[120, 100], [28.2, 100], [28.2, 260], [120, 260]] },
+        ]),
+      };
+      renderer.setGeometry(railData);
+      expect(renderer.viewMode).toBe('bundled');
+      expect(renderer.children.find((c) => c.label === 'CableBundleLayer')).toBeDefined();
+      renderer.updateViewport({ minX: 0, minY: 0, maxX: 300, maxY: 300 }, LODTier.DETAILED, Infinity);
+      expect(renderer.batchLayer.children).toHaveLength(2); // base batch + realistic finish
+      expect(renderer.batchLayer.children[1]!.visible).toBe(true);
+
+      const generation = renderer.getBuildGeneration();
+      renderer.setHighlight(null,'c1');
+      for (const tier of [LODTier.STANDARD,LODTier.OVERVIEW,LODTier.DETAILED]) {
+        renderer.updateViewport({minX:0,minY:0,maxX:300,maxY:300},tier,Infinity);
+        expect(renderer.selectedCableId).toBe('c1');
+        expect(renderer.children.find(c=>c.label==='CableBundleLayer')?.visible).toBe(tier!==LODTier.OVERVIEW);
+      }
+      renderer.setViewMode('hidden');
+      expect(renderer.visible).toBe(false);
+
+      renderer.setViewMode('realistic');
+      expect(renderer.getBuildGeneration()).toBe(generation);
+      expect(renderer.visible).toBe(true);
+      expect(renderer.children.find((c) => c.label === 'CableBundleLayer')).toBeUndefined();
+      expect(renderer.batchLayer.children).toHaveLength(2);
+
+      renderer.destroy();
     });
   });
 

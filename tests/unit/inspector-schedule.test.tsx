@@ -410,4 +410,40 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
 
     unsub();
   });
+
+  it('renders GroupRouteControls for selected cable groups and bulk-applies standard lengths in VirtualizedCableSchedule', () => {
+    const project = createBaseProject();
+    project.cables.push({
+      id: 'cbl-patch-2',
+      from: { rackId: 'rack-mdf', deviceInstanceId: 'dev-sw-mdf', portId: 'p2', face: 'front' },
+      to: { rackId: 'rack-mdf', deviceInstanceId: 'dev-pp-mdf', portId: 'pt2', face: 'front' },
+      color: '#2563eb',
+      category: 'copper',
+      routingStyle: 'structured',
+      lengthMeters: 1.2,
+    });
+    useProjectStore.getState().setProject(project);
+    useSelectionStore.getState().selectGroup('cable', ['cbl-patch-1', 'cbl-patch-2']);
+
+    const { unmount } = render(<ContextualInspector />);
+    const groupControls = screen.getByTestId('group-route-controls');
+    expect(groupControls).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Group side duct'), { target: { value: 'right' } });
+    expect(useProjectStore.getState().getCableById('cbl-patch-1')?.ductSide).toBe('right');
+    expect(useProjectStore.getState().getCableById('cbl-patch-2')?.ductSide).toBe('right');
+
+    fireEvent.click(within(groupControls).getByRole('button', { name: /apply standard lengths/i }));
+    expect(useProjectStore.getState().getCableById('cbl-patch-1')?.purchaseLengthMeters).toBe(1.5);
+    expect(useProjectStore.getState().getCableById('cbl-patch-2')?.purchaseLengthMeters).toBe(1.5);
+    unmount();
+
+    // Verify VirtualizedCableSchedule summary bar + one-click standard lengths apply on remaining cables
+    render(<VirtualizedCableSchedule itemHeight={64} viewportHeight={480} />);
+    const summaryBar = screen.getByTestId('schedule-stock-lengths');
+    expect(summaryBar).toBeInTheDocument();
+    const applyBtn = within(summaryBar).getByRole('button', { name: /apply standard/i });
+    fireEvent.click(applyBtn);
+    expect(useProjectStore.getState().getCableById('cbl-trunk-1')?.purchaseLengthMeters).toBe(20);
+  });
 });

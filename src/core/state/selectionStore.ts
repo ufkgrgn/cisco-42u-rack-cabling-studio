@@ -2,6 +2,7 @@ import { getEndpointPortKey } from '../domain/networkRules';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { CableEndpoint } from '../types';
+import type { CableViewMode } from '../../engine/cabling/types';
 
 export type SelectionType = 'rack' | 'device' | 'cable' | 'port' | null;
 
@@ -21,6 +22,8 @@ export interface SelectionState {
   selectedPort: CableEndpoint | null;
   hoveredPort: CableEndpoint | null;
   pendingConnection: PendingConnection | null;
+  analysisLayer?: 'power'|'vlan'|'poe';
+  cableViewMode: CableViewMode;
 
   // Actions
   select: (type: SelectionType, id: string | null) => void;
@@ -28,6 +31,7 @@ export interface SelectionState {
   clearSelection: () => void;
   setActiveRack: (rackId: string) => void;
   setHoveredPort: (endpoint: CableEndpoint | null) => void;
+  setCableViewMode: (mode: CableViewMode) => void;
   startConnection: (from: CableEndpoint, color?: string) => void;
   cancelConnection: () => void;
   mutate: (updater: (draft: SelectionState) => void) => void;
@@ -55,6 +59,7 @@ export const useSelectionStore = create<SelectionState>()(
     selectedPort: null,
     hoveredPort: null,
     pendingConnection: null,
+    cableViewMode: 'realistic',
 
     selectPort: (ep) => set((state) => {
       const selectedId = getEndpointPortKey(ep);
@@ -85,6 +90,9 @@ export const useSelectionStore = create<SelectionState>()(
         if (state.hoveredPort === endpoint) return state;
         return { hoveredPort: endpoint };
       }),
+
+    setCableViewMode: (cableViewMode) =>
+      set((state) => (state.cableViewMode === cableViewMode ? state : { cableViewMode })),
 
     startConnection: (from, color = '#2563eb') =>
       set({ pendingConnection: { fromEndpoint: { ...from }, tempCableColor: color } }),

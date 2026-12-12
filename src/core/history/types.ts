@@ -2,6 +2,7 @@ import { DeviceCatalogItem } from '../types';
 import type { ProjectLookupIndexes } from '../state/projectStore';
 
 export type WALActionType =
+  | 'ENGINEERING_UPDATE'
   | 'DEVICE_MOUNT'
   | 'DEVICE_REMOVE'
   | 'DEVICE_MOVE'

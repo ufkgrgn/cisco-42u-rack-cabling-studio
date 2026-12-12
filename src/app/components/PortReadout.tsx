@@ -1,3 +1,4 @@
+import {useLayoutEffect,useRef} from 'react';
 import { getProjectIndexes, useProjectStore, type ProjectLookupIndexes } from '../../core/state/projectStore';
 import { getCatalogItem } from '../../core/catalog/catalogRegistry';
 import type { CableEndpoint } from '../../core/types';
@@ -12,6 +13,51 @@ export function endpointTitle(ep: CableEndpoint, indexes: ProjectLookupIndexes) 
     model: device?.customLabel || item?.modelTag || item?.name || ep.deviceInstanceId,
     port: ports?.find(p => p.id === ep.portId)?.name || ep.portId,
   };
+}
+
+function PortLens({engine,ep,color}:{engine:PixiCanvas;ep:CableEndpoint;color?:string}) {
+  const ref=useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(()=>{
+    const device=engine.sceneGraph?.rackContainers.get(ep.rackId)?.deviceMap.get(ep.deviceInstanceId);
+    const ctx=ref.current?.getContext('2d');
+    if(!device || !ctx) return;
+    device.ensureDetailedBuilt();
+    const ports=device.getResolvedPorts();
+    const target=ports.find(p=>p.id===ep.portId);
+    if(!target) return;
+    const image=device.lensSource();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle='#151c25';
+    ctx.fillRect(0,0,480,188);
+    ctx.setTransform(9,0,0,9,240-9*target.x,94-9*target.y);
+    if(image) {
+      ctx.drawImage(image,0,0,device.widthPx,device.heightPx);
+    } else {
+      for(const p of ports) {
+        if(Math.abs(p.x-target.x)>30 || Math.abs(p.y-target.y)>14) continue;
+        ctx.fillStyle='#96a6af';
+        ctx.fillRect(p.x-5,p.y-4,10,8);
+        ctx.fillStyle='#070d16';
+        ctx.fillRect(p.x-4.5,p.y-3.5,9,7);
+        ctx.fillStyle='#bdccdc';
+        ctx.fillRect(p.x-4,p.y+2,8,.6);
+        if(p.type==='rj45') {
+          ctx.fillStyle='#f5bd56';
+          for(let i=0;i<8;i++)ctx.fillRect(p.x-3+i*.8,p.y+.5,.38,2);
+        }
+      }
+    }
+    ctx.strokeStyle='#0ae0ff';
+    ctx.lineWidth=.44;
+    ctx.strokeRect(target.x-5.1,target.y-4.2,10.2,8.4);
+    if(color) {
+      ctx.fillStyle=color;
+      ctx.fillRect(target.x-3,target.y-2,6,4);
+      ctx.fillStyle='#ffffff80';
+      ctx.fillRect(target.x-2.6,target.y-1.7,5.2,.6);
+    }
+  },[ep,engine,color]);
+  return <canvas className="port-lens" aria-label="Port magnifier" width={480} height={188} ref={ref}/>;
 }
 
 export function PortReadout({ep, engine, host}: {
@@ -30,9 +76,11 @@ export function PortReadout({ep, engine, host}: {
   const length = cable && (cable.lengthMeters || engine.sceneGraph?.cableBatchRenderer.routedLength(cable.id));
   const left = Math.max(8,Math.min(host.clientWidth - 278,x-135));
   const gap = Math.min(46,Math.max(22,engine.camera.zoom * 8));
-  const above = y > 120 + gap;
+  const lens=engine.magnifier && engine.camera.zoom<3;
+  const above = y > (lens?224:120) + gap;
   return (
     <div role="tooltip" className="port-readout" style={{left,top:y+(above?-gap:gap),transform:above?'translateY(-100%)':undefined}}>
+      {lens && <PortLens engine={engine} ep={ep} color={cable?.color}/>}
       <strong>{title.model} / {title.port}</strong>
       {other && cable ? <>
         <span>{other.model} · {other.port}</span>

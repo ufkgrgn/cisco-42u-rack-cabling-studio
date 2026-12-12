@@ -525,6 +525,19 @@ export class IndexedDBStorageEngine {
 
     return produce(state, (draft) => {
       switch (action) {
+        case 'ENGINEERING_UPDATE': {
+          const rack=draft.racks.find(r=>r.id===delta.rackId);
+          const device=rack?.devices.find(d=>d.instanceId===delta.deviceId);
+          if(!rack || (delta.deviceId && !device) || !delta.config) break;
+          const node=device??rack;
+          if(delta.config.extensions)node.extensions=delta.config.extensions;
+          else delete node.extensions;
+          if(device){
+            if(delta.config.portsConfig)device.portsConfig=delta.config.portsConfig;
+            else delete device.portsConfig;
+          }
+          break;
+        }
         case 'DEVICE_MOUNT': {
           const rackIdx = state.racks.findIndex((r) => r.id === delta.rackId);
           if (rackIdx !== -1 && delta.device) {

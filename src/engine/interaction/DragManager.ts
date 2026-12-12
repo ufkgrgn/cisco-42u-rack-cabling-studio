@@ -2,6 +2,7 @@
 // DragManager: Drag Lifecycle, Snapping & AABB Collision Engine
 // ============================================================================
 
+import { Graphics } from 'pixi.js';
 import { DragGhost } from './DragGhost';
 import { SceneGraph } from '../scene/SceneGraph';
 import { RackContainer } from '../scene/RackContainer';
@@ -22,6 +23,20 @@ export interface DragState {
 }
 
 export class DragManager {
+  public guidesEnabled=true;
+  public smartSnap=true;
+
+  // Keep the ghost and commit on the same legal U. Never jump across a full rack.
+  public snap(rack:RackContainer,u:number,height:number):number {
+    const start=Math.max(1,Math.min(rack.totalU-height+1,u));
+    if(!this.smartSnap || !this._state)return start;
+    const {face,instanceId}=this._state;
+    for(const delta of [0,-1,1,-2,2]){
+      if(!this.checkCollision(rack,start+delta,height,instanceId,face).hasCollision)return start+delta;
+    }
+    return start;
+  }
+  private guides=new Graphics();
   private _ghost: DragGhost;
   private _sceneGraph: SceneGraph;
   private _bridge: EngineBridge;
@@ -31,8 +46,9 @@ export class DragManager {
   constructor(sceneGraph: SceneGraph, bridge: EngineBridge) {
     this._sceneGraph = sceneGraph;
     this._bridge = bridge;
+    this.guides.label='UnitAlignment';
     this._ghost = new DragGhost();
-    this._sceneGraph.interactionLayer.addChild(this._ghost);
+    this._sceneGraph.interactionLayer.addChild(this.guides,this._ghost);
 
     this._registerBridgeEvents();
   }
@@ -69,6 +85,7 @@ export class DragManager {
     const uHeight = this._state.catalogItem.u || 1;
     const targetRack = this.findTargetRack(worldX, worldY);
 
+    this.guides.clear();
     if (!targetRack) {
       // Free floating outside racks
       this._ghost.position.set(worldX - 264, worldY - (uHeight * 32) / 2);
@@ -90,7 +107,7 @@ export class DragManager {
 
     const endU = targetRack.totalU - slotFromTop;
     const startU = endU - uHeight + 1;
-    const clampedStartU = Math.max(1, Math.min(targetRack.totalU - uHeight + 1, startU));
+    const clampedStartU = this.snap(targetRack,startU,uHeight);
 
     // AABB Unit Interval Collision Detection
     const collision = this.checkCollision(targetRack, clampedStartU, uHeight, this._state.instanceId, this._state.face);
@@ -100,6 +117,18 @@ export class DragManager {
     const topUnit = clampedStartU + uHeight - 1;
     const snappedWorldY = railTopY + (targetRack.totalU - topUnit) * 32;
 
+    if (this.guidesEnabled) {
+      // Align by U number even when neighbouring racks have different heights.
+      const color=collision.hasCollision?0xfba552:0x25d8ff;
+      for (const rack of this._sceneGraph.rackContainers.values()) {
+        if (!rack.visible || rack.totalU<topUnit) continue;
+        const y=rack.y+32+(rack.totalU-topUnit)*32;
+        this.guides.rect(rack.x,y,rack.rackWidth,uHeight*32).fill({color,alpha:.09});
+        for(const yy of [y,y+uHeight*32]) {
+          this.guides.moveTo(rack.x,yy).lineTo(rack.x+rack.rackWidth,yy).stroke({color,width:1.8});
+        }
+      }
+    }
     this._ghost.position.set(snappedWorldX, snappedWorldY);
     this._ghost.updateVisuals({
       catalogId: this._state.catalogItem.id,
@@ -107,6 +136,7 @@ export class DragManager {
       isValid: !collision.hasCollision,
       snappedU: clampedStartU,
       originU: this._state.originU,
+      snapped:clampedStartU!==startU,
       reason: collision.reason,
     });
 
@@ -129,7 +159,7 @@ export class DragManager {
       const railTopY = targetRack.y + 32;
       const cursorTopY = worldY - (uHeight * 32) / 2;
       const slotFromTop = Math.round((cursorTopY - railTopY) / 32);
-      const clampedStartU = Math.max(1, Math.min(targetRack.totalU - uHeight + 1, targetRack.totalU - slotFromTop - uHeight + 1));
+      const clampedStartU = this.snap(targetRack,targetRack.totalU-slotFromTop-uHeight+1,uHeight);
 
       const collision = this.checkCollision(targetRack, clampedStartU, uHeight, this._state.instanceId, this._state.face);
 
@@ -162,17 +192,20 @@ export class DragManager {
 
     this._ghost.hide();
     this._state = null;
+    this.guides.clear();
     this._bridge.emit('device:drag-end', {});
   }
 
   public cancelDrag(): void {
     if (this._ghost) this._ghost.hide();
     this._state = null;
+    this.guides.clear();
     this._bridge.emit('device:drag-end', {});
   }
 
   public destroy(): void {
     this.cancelDrag();
+    this.guides.destroy();
     this._unsubBridge.forEach((unsub) => unsub());
     this._unsubBridge = [];
   }

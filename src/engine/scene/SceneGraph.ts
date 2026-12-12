@@ -1,3 +1,4 @@
+import {LODTier} from './types';
 // ============================================================================
 // SceneGraph: Root Spatial Multi-Rack Coordinator
 // ============================================================================
@@ -146,6 +147,16 @@ export class SceneGraph {
     this.lodManager.syncVisibleRacks(this.rackContainers.values(), true);
     const started = performance.now();
     this.lodManager.processDetailQueue(detailBudgetMs);
+    if(this.lodManager.currentTier===LODTier.MICRO) {
+      for(const rack of this.rackContainers.values()) {
+        if(!rack.visible) continue;
+        for(const dev of rack.deviceMap.values()) {
+          const y=rack.y+dev.y;
+          if(y<=bounds.bottom && y+dev.heightPx>=bounds.top && rack.x+dev.x<bounds.right &&
+            rack.x+dev.x+dev.widthPx>bounds.left) dev.showMicro();
+        }
+      }
+    }
 
     // 3. Batched Cable Frustum Culling & LOD Clarity
     this.cableBatchRenderer.updateViewport(

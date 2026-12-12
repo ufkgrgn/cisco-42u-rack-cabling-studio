@@ -1,4 +1,5 @@
-import { RouteControls } from './RouteControls';
+import {EngineeringPanel} from './EngineeringPanel';
+import { GroupRouteControls, RouteControls } from './RouteControls';
 import { EditCableCommand } from '../../../core/history/commands/CablingCommands';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
@@ -275,9 +276,14 @@ export function ContextualInspector(props: ContextualInspectorProps) {
 function GroupInspector({ids}:{ids:readonly string[]}) {
   const type=useSelectionStore(s=>s.selectedType)==='device'?'device':'cable';
   const index=useProjectStore(s=>s.getIndexes());
+  const cables=type==='cable' ? ids.flatMap(id=>{
+    const c=index.cableById.get(id);
+    return c ? [c] : [];
+  }) : [];
   return <div className="group-inspector">
     <strong>{ids.length} {type}s selected</strong>
     <p>Shift + click to add or remove. Select a row to inspect it.</p>
+    {type==='cable' && <GroupRouteControls cables={cables}/>}
     {ids.map(id=>{
       const d=index.deviceById.get(id);
       const cable=index.cableById.get(id);
@@ -893,7 +899,11 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
                 <div className="text-xs text-[var(--text-muted)]">Cable length</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
-                  {selectedCable.lengthMeters !== undefined ? `${selectedCable.lengthMeters} m` : 'Auto'}
+                  {selectedCable.purchaseLengthMeters != null
+                    ? `${selectedCable.purchaseLengthMeters} m`
+                    : selectedCable.lengthMeters !== undefined
+                      ? `${selectedCable.lengthMeters} m`
+                      : 'Auto'}
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
@@ -986,6 +996,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
 
       {/* Active Rack Engineering Summary */}
       <div className="p-3 space-y-3" style={{ order: analysis ? -1 : 0 }} data-testid="engineering-summary">
+        {analysis && activeRack && <EngineeringPanel key={activeRack.id} rackId={activeRack.id}/>}
         <button
           type="button"
           aria-expanded={isEngineeringOpen}

@@ -1,3 +1,4 @@
+import {poeLoad,portInfo,vlanColor} from '../../core/domain/workspaceAnalysis';
 import { drawDigits, patchStrips, portNumber } from './PortLegend';
 // ============================================================================
 // DeviceContainer: 3-Tier Multi-LOD Device Twin
@@ -7,10 +8,10 @@ import { drawDigits, patchStrips, portNumber } from './PortLegend';
 
 import { portPreview } from './PortPreview';
 import { acquirePlate, releasePlate } from './FaceplateTexture';
-import { Container, DestroyOptions, Graphics, Sprite, Text } from 'pixi.js';
+import { Container, DestroyOptions, Graphics, GraphicsContext, Sprite, Text } from 'pixi.js';
 import type { DeviceInstance, DeviceCatalogItem, PortDefinition } from '../../core/types';
 import { createPortGlyph, getPortGlyphSpec, rj45Width } from './PortAtlas';
-import { LODTier } from './types';
+import { LODTier, detailed as isDetail } from './types';
 
 export interface ResolvedDevicePort {
   readonly id: string;
@@ -87,6 +88,13 @@ export class DeviceContainer extends Container {
     return this._instance;
   }
 
+  // Expose the existing faceplate source without pulling Pixi into inspector imports.
+  public lensSource(): OffscreenCanvas | undefined {
+    if (this.activeFace!==this.instance.face || !this.sharedPlate) return;
+    const plate=this.detailedView.children.find(child=>child instanceof Sprite);
+    return plate?.texture.source.resource;
+  }
+
   public get isDetailedBuilt(): boolean {
     return this._detailedBuilt;
   }
@@ -121,7 +129,35 @@ export class DeviceContainer extends Container {
     this.setActiveFace(face);
   }
 
+  private static readonly microCache=new WeakMap<DeviceCatalogItem,GraphicsContext>();
+  private micro?:Graphics;
+  // A separate, reusable inspection overlay. Plate and socket coordinates stay fixed.
+  public showMicro() {
+    if (!this._detailedBuilt || this.micro || !this.visible || !this.sharedPlate || this.rearPlate || !this._resolvedPorts.length) return;
+    let context=DeviceContainer.microCache.get(this.catalogItem);
+    if (!context) {
+      context=new GraphicsContext();
+      const copper=this._resolvedPorts.filter(p=>p.type==='rj45');
+      const pitch=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight).rows;
+      // Match the contact pitch and orientation on the base plate.
+      for (const p of copper) {
+        const w=rj45Width(pitch.get(p.yPct)??Infinity);
+        const h=Math.min(w*.84,Math.abs(p.y-16)<2 ? 12 : Math.min(10,Math.abs(p.y-16)*1.96),p.y*2-1,(32-p.y)*2-1);
+        const y=p.y>16?p.y-h/2+1.6:p.y+h/2-1.9;
+        for(let n=0;n<8;n++)context.rect(p.x+w*(-.316+n*.084),y,w*.046,.42);
+      }
+      if(copper.length)context.fill({color:0xffedaf,alpha:.68});
+      for(const p of copper)context.rect(p.x-1.46,p.y+(p.y>16?1:-1)*2.72,2.92,.28);
+      if(copper.length)context.fill(0x8793a2);
+      for(let y=1;y<this.heightPx-1;y+=1.4)context.rect(31,y,36,.11);
+      context.fill({color:0xffffff,alpha:.22});
+      DeviceContainer.microCache.set(this.catalogItem,context);
+    }
+    this.micro=this.detailedView.addChild(new Graphics({context}));
+  }
+
   private clearDetailedView(): void {
+    this.micro=undefined;
     if (this._portBays.parent === this.detailedView) this.addChildAt(this._portBays,2);
     this._portBays.clear();
     for (let i = this.detailedView.children.length - 1; i >= 0; i--) {
@@ -158,11 +194,12 @@ export class DeviceContainer extends Container {
 
   public setLOD(tier: LODTier, force = false, deferDetailedBuild = false): void {
     const needsSyncDetailBuild =
-      tier === LODTier.DETAILED && !deferDetailedBuild && !this._detailedBuilt;
+      isDetail(tier) && !deferDetailedBuild && !this._detailedBuilt;
     if (!force && !needsSyncDetailBuild && this.currentLOD === tier) {
       return;
     }
     this.currentLOD = tier;
+    if(this.micro)this.micro.visible=tier===LODTier.MICRO;
     switch (tier) {
       case LODTier.OVERVIEW:
         this.overviewView.visible = true;
@@ -174,6 +211,7 @@ export class DeviceContainer extends Container {
         this.standardView.visible = true;
         this.detailedView.visible = false;
         break;
+      case LODTier.MICRO:
       case LODTier.DETAILED:
         if (!this._detailedBuilt && !deferDetailedBuild) {
           this.buildDetailed();
@@ -184,7 +222,7 @@ export class DeviceContainer extends Container {
         break;
     }
     if (this.guide) this.guide.visible = tier !== LODTier.OVERVIEW;
-    this._portBays.visible = tier === LODTier.DETAILED;
+    this._portBays.visible = isDetail(tier);
     this.updateModelLabel();
   }
 
@@ -201,21 +239,29 @@ export class DeviceContainer extends Container {
     return true;
   }
 
+  private namesVisible=true;
+  public showName(visible:boolean) {
+    if (this.namesVisible===visible) return;
+    this.namesVisible=visible;
+    this.updateModelLabel();
+  }
+
   private updateModelLabel(): void {
+    for (const child of this.detailedView.children) if (child instanceof Text) child.visible=this.namesVisible;
     const label = this.standardView.children[1];
-    if (this.sockets) this.sockets.visible = this.currentLOD !== LODTier.DETAILED || !this._detailedBuilt;
+    if (this.sockets) this.sockets.visible = !isDetail(this.currentLOD) || !this._detailedBuilt;
     const preview = this.standardView.children[2];
-    if (preview) preview.visible = !this._detailedBuilt || !this._resolvedPorts.length || this.currentLOD !== LODTier.DETAILED;
+    if (preview) preview.visible = !this._detailedBuilt || !this._resolvedPorts.length || !isDetail(this.currentLOD);
     if (label instanceof Text) {
-      const detailed = this.currentLOD===LODTier.DETAILED && this._detailedBuilt;
+      const detailed = isDetail(this.currentLOD) && this._detailedBuilt;
       label.x = detailed ? 34 : this.standardLabelX;
       const scale = detailed ? this._detailLabelScale : Math.min(1,this.standardLabelWidth/Math.max(1,this._labelWidth));
-      label.visible = scale >= .48;
+      label.visible = this.namesVisible && scale >= .48;
       label.scale.set(scale);
     }
   }
 
-  public showPower(enabled: boolean): void {
+  public showPower(enabled: boolean,layer:'power'|'poe'|'vlan'='power'): void {
     if (!enabled) {
       if (this.heat) this.heat.visible = false;
       return;
@@ -224,6 +270,23 @@ export class DeviceContainer extends Container {
     if (!this.heat) this.heat = this.addChildAt(new Graphics(), this.children.length - 1);
     this.heat.visible = true;
     this.heat.clear();
+    if(layer==='vlan'){
+      const {layout}=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight);
+      for(const port of layout){
+        const {vlan}=portInfo(this.instance,port.id);
+        if(vlan)this.heat.roundRect(24+480*port.xPct-4.5,this.heightPx*port.yPct-3.6,9,7.2,1)
+          .fill({color:vlanColor(vlan),alpha:.88});
+      }
+      return;
+    }
+    if(layer==='poe'){
+      const {ratio}=poeLoad(this.instance,this.catalogItem);
+      if(ratio===undefined)return;
+      const color=ratio>1?0xff5266:ratio>=.8?0xffb64c:0x27dea0;
+      this.heat.rect(24,1,480,this.heightPx-2).fill({color,alpha:.35})
+        .rect(24,this.heightPx-4,480*Math.min(1,ratio),3).fill(color);
+      return;
+    }
     if (watts == null) return;
     const load = Math.min(1, watts / this.uHeight / 500);
     const color = load < .25 ? 0x4aa8ff : load < .5 ? 0x38c99a : load < .75 ? 0xf5b94c : 0xf06b75;
@@ -262,11 +325,11 @@ export class DeviceContainer extends Container {
 
   private buildOverview(): void {
     const g = new Graphics();
-    // Solid category-colored silhouette bar
+    // Keep the chassis neutral so selected cable colors remain legible.
     const catColor = this.getCategoryColor(this.catalogItem.category);
-    g.rect(24, 0, 480, this.heightPx)
-      .fill({ color: catColor, alpha: 0.85 })
-      .stroke({ color: 0x334155, width: 1 });
+    g.rect(0, 0, 528, this.heightPx - 2).fill(0x222c38);
+    g.rect(24, 0, 480, this.heightPx - 2).fill(this.catalogItem.category==='organizer' ? 0x191f26 : 0x394652);
+    g.rect(24, 0, 10, this.heightPx - 2).fill(catColor);
     this.overviewView.addChild(g);
   }
 

@@ -13,6 +13,9 @@ vi.mock('../../src/engine/canvas/PixiCanvas', () => {
   class MockPixiCanvas {
     public positionLocks = new Set<string>();
     public filterCables = vi.fn();
+    public setLayers = vi.fn();
+    public markDirty = vi.fn();
+    public updatePowerMap = vi.fn();
     public armPlacement = vi.fn();
     public status = 'uninitialized';
     public portInteraction = {

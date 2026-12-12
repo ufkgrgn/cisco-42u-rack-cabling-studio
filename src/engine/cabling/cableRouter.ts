@@ -493,6 +493,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     1,
     64
   );
+  const bundled = Boolean(opts?.bundled);
 
   const maxCount = cables.length;
   const vertexOffsets = new Uint32Array(maxCount);
@@ -509,6 +510,35 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
   const writer = new PackedVertexWriter(maxCount * 32);
   const ductLanes = new LaneAllocator(maxDuctLanes, 4);
   const overheadLanes = new LaneAllocator(maxOverheadLanes, 6);
+  const channelBundleSlots = new Map<string, Map<string, { slot: number; count: number }>>();
+  const nextBundleSlot = (channelKey: string, bundleKey: string, maxSlots: number) => {
+    let slots = channelBundleSlots.get(channelKey);
+    if (!slots) {
+      slots = new Map();
+      channelBundleSlots.set(channelKey, slots);
+    }
+    let entry = slots.get(bundleKey);
+    if (!entry) {
+      entry = { slot: maxSlots > 0 ? slots.size % maxSlots : slots.size, count: 0 };
+      slots.set(bundleKey, entry);
+    }
+    const memberIdx = entry.count++;
+    return { slot: entry.slot, memberIdx };
+  };
+  const allocateDuctX = (channelKey: string, baseDuctX: number, a: number, b: number, bundleKey?: string): number => {
+    if (bundled && bundleKey) {
+      const { slot, memberIdx } = nextBundleSlot(channelKey, bundleKey, 3);
+      return baseDuctX + centeredLaneOffset(slot, 12) + centeredLaneOffset(memberIdx % 5, 2.2);
+    }
+    return baseDuctX + centeredLaneOffset(ductLanes.allocate(channelKey, a, b), laneSpacingPx);
+  };
+  const allocateTrayY = (channelKey: string, baseTrayY: number, a: number, b: number, bundleKey?: string): number => {
+    if (bundled && bundleKey) {
+      const { slot, memberIdx } = nextBundleSlot(channelKey, bundleKey, 0);
+      return baseTrayY - slot * 14 - (memberIdx % 5) * 2.2;
+    }
+    return baseTrayY - overheadLanes.allocate(channelKey, a, b) * overheadTrayGapPx;
+  };
 
   // Reusable scratch buffer for up to 8 (x, y) waypoints
   const waypoints = new Float64Array(16);
@@ -599,13 +629,10 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
 
       const rowA = finiteOr(epA.guideY ?? y1, y1);
       const rowB = finiteOr(epB.guideY ?? y2, y2);
-      const laneA = ductLanes.allocate(`${epA.rackId}:${sideA}`, rowA, baseTrayY);
-      const laneB = ductLanes.allocate(`${epB.rackId}:${sideB}`, rowB, baseTrayY);
-      const ductXA = baseDuctXA + centeredLaneOffset(laneA, laneSpacingPx);
-      const ductXB = baseDuctXB + centeredLaneOffset(laneB, laneSpacingPx);
+      const ductXA = allocateDuctX(`${epA.rackId}:${sideA}`, baseDuctXA, rowA, baseTrayY, cable.bundleKey);
+      const ductXB = allocateDuctX(`${epB.rackId}:${sideB}`, baseDuctXB, rowB, baseTrayY, cable.bundleKey);
 
-      const trayLane = overheadLanes.allocate('overhead-tray', ductXA, ductXB);
-      const trayY = baseTrayY - trayLane * overheadTrayGapPx;
+      const trayY = allocateTrayY('overhead-tray', baseTrayY, ductXA, ductXB, cable.bundleKey);
 
       // Optional guide rows lead into the risers without changing either port.
       let n = appendGuide(0,x1,y1,rowA,false);
@@ -637,8 +664,8 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       }
 
       const baseDuctX = side === 'left' ? leftDuctX : rightDuctX;
-      const laneIdx = ductLanes.allocate(`${epA.rackId}:${side}`, y1, y2);
-      const ductX = baseDuctX + centeredLaneOffset(laneIdx, laneSpacingPx);
+      const ductX = allocateDuctX(`${epA.rackId}:${side}`, baseDuctX, y1, y2, cable.bundleKey);
+      const laneIdx = bundled && cable.bundleKey ? 0 : Math.abs(Math.round((ductX - baseDuctX) / laneSpacingPx));
 
       const orgYs = cable.organizerYs;
       if (orgYs && orgYs.length > 0 && Number.isFinite(orgYs[0]) && Number.isFinite(orgYs[orgYs.length - 1])) {

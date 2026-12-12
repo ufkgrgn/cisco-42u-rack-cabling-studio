@@ -347,6 +347,7 @@ export class PortInteractionController {
    * - Empty space -> clears active `pendingConnection` if present.
    */
   public visibleCables?: ReadonlySet<string>;
+  public cablesHidden = false;
 
   public connectedColor(ep: CableEndpoint) {
     const key = getEndpointPortKey(ep);
@@ -596,6 +597,7 @@ export class PortInteractionController {
   }
 
   private _hitTestCable(worldX: number, worldY: number, zoom: number): string | null {
+    if (this.cablesHidden) return null;
     const packed = this._packedCables;
     if (!packed || this._cableTree.size === 0) return null;
 

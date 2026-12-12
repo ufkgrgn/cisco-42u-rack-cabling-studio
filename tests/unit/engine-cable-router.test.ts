@@ -949,4 +949,40 @@ describe('Performance benchmark — 5,000 cables across 100 racks', () => {
     // Performance guard: 5,000 cables should route well under 500ms even under heavy CI contention
     expect(elapsedMs).toBeLessThan(500);
   });
+
+  it('combs same-bundleKey cables tightly side-by-side in ducts and overhead trays without collapsing onto one line', () => {
+    const endpointsByKey: Record<string, CableEndpointGeometry> = {
+      'r0-sw::p1': makeRackEndpoint(0, 36, 0.15),
+      'r0-sw::p2': makeRackEndpoint(0, 36, 0.2),
+      'r0-pp::p1': makeRackEndpoint(0, 18, 0.15),
+      'r0-pp::p2': makeRackEndpoint(0, 18, 0.2),
+      'r1-sw::p1': makeRackEndpoint(1, 30, 0.2),
+      'r1-sw::p2': makeRackEndpoint(1, 30, 0.25),
+      'r0-core::p1': makeRackEndpoint(0, 40, 0.8),
+      'r0-core::p2': makeRackEndpoint(0, 40, 0.85),
+    };
+    const cables: CableRouteItem[] = [
+      { id: 'b1-a', fromKey: 'r0-sw::p1', toKey: 'r0-pp::p1', color: '#2563eb', category: 'copper', routingStyle: 'structured', ductSide: 'left', bundleKey: 'bundle-intra-1' },
+      { id: 'b1-b', fromKey: 'r0-sw::p2', toKey: 'r0-pp::p2', color: '#2563eb', category: 'copper', routingStyle: 'structured', ductSide: 'left', bundleKey: 'bundle-intra-1' },
+      { id: 'b2-a', fromKey: 'r0-core::p1', toKey: 'r1-sw::p1', color: '#facc15', category: 'fiber', routingStyle: 'structured', bundleKey: 'bundle-inter-1' },
+      { id: 'b2-b', fromKey: 'r0-core::p2', toKey: 'r1-sw::p2', color: '#facc15', category: 'fiber', routingStyle: 'structured', bundleKey: 'bundle-inter-1' },
+      { id: 'b3-a', fromKey: 'r0-core::p1', toKey: 'r1-sw::p2', color: '#06b6d4', category: 'dac', routingStyle: 'structured', bundleKey: 'bundle-inter-2' },
+    ];
+
+    const geo = routeCablesPacked({ cables, endpointsByKey, options: { bundled: true } });
+    // Intra-rack bundle stays visibly distinct (~2.2px pitch, tighter than standard 4px, never collapsed to 0)
+    const ductX0 = findVerticalDuctX(getCableVertices(geo, 0));
+    const ductX1 = findVerticalDuctX(getCableVertices(geo, 1));
+    expect(Math.abs(ductX1 - ductX0)).toBeCloseTo(2.2, 1);
+    expect(ductX0).toBeGreaterThan(0);
+    expect(ductX1).toBeLessThan(53);
+
+    // Inter-rack bundle stays visibly distinct (~2.2px pitch) on the overhead tray
+    const trayY0 = geo.bounds[2 * 4 + 1]!;
+    const trayY1 = geo.bounds[3 * 4 + 1]!;
+    expect(Math.abs(trayY1 - trayY0)).toBeCloseTo(2.2, 1);
+
+    // Distinct bundleKey gets its own separated band on the overhead tray
+    expect(Math.abs(geo.bounds[4 * 4 + 1]! - trayY0)).toBeGreaterThanOrEqual(10);
+  });
 });

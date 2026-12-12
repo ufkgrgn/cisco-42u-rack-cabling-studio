@@ -156,6 +156,22 @@ describe('Milestone M2: Camera & Affine Math Suite (F1.2)', () => {
       expect(container.scale.x).toBe(camera.zoom);
     });
 
+    it('keeps a port under the pointer across a rapid smooth zoom round trip', () => {
+      camera.smoothWheel=true;
+      const point=camera.screenToWorld(311,217);
+      for (const factor of [.8,1.25]) {
+        for (let i=0;i<7;i++) {
+          camera.wheelAt(311,217,factor);
+          camera.update(.6);
+          expect(camera.worldToScreen(point.x,point.y).x).toBeCloseTo(311,6);
+          expect(camera.worldToScreen(point.x,point.y).y).toBeCloseTo(217,6);
+        }
+        for (let i=0;i<60;i++) camera.update(1);
+      }
+      expect(camera.zoom).toBeCloseTo(1,6);
+      expect(camera.update(1)).toBe(false);
+    });
+
     it('clamps zoom scale on setZoom', () => {
       camera.setZoom(10.0);
       expect(camera.zoom).toBe(4.0);

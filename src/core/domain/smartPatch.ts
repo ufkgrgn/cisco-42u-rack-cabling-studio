@@ -8,6 +8,17 @@ export function stockLength(meters:number) {
   return stockLengths.find(length=>length+1e-5>=meters);
 }
 
+export function summarizeStockLengths(lengths:Iterable<number>):Array<{meters:number;count:number}> {
+  const counts=new Map<number,number>();
+  for (const length of lengths) {
+    if (!Number.isFinite(length) || length<=0) continue;
+    counts.set(length,(counts.get(length) ?? 0)+1);
+  }
+  return Array.from(counts.entries())
+    .sort((a,b)=>a[0]-b[0])
+    .map(([meters,count])=>({meters,count}));
+}
+
 export interface PatchRequest {
   source:string;
   target:string;
@@ -17,6 +28,9 @@ export interface PatchRequest {
   reverse:boolean;
   color:string;
   media:'copper'|'fiber'|'dac';
+  excluded?:readonly number[];
+  ductSide?: "left"|"right";
+  purchaseLengths?:Readonly<Record<string,number>>;
 }
 export interface PatchRow {from:string;to:string;issue?:string;cable?:CableRun}
 
@@ -57,9 +71,16 @@ export function planPatch(request:PatchRequest,index:ProjectLookupIndexes,catalo
       row.issue=error?.code==='PORT_ALREADY_OCCUPIED' ? 'Occupied' : error?.message ?? 'Incompatible media';
       continue;
     }
+    if (request.excluded?.includes(i)) {row.issue='Excluded';continue;}
     let id:string;
     do { id='CBL-'+String(serial++).padStart(3,'0'); } while(index.cableById.has(id));
-    row.cable={id,from:from.endpoint,to:to.endpoint,color,category:media,routingStyle:'structured'};
+    const purchase=request.purchaseLengths?.[left.id+'->'+right.id];
+    const cable:CableRun={id,from:from.endpoint,to:to.endpoint,color,category:media,routingStyle:'structured'};
+    if (request.ductSide) cable.ductSide=request.ductSide;
+    if (typeof purchase==='number' && Number.isFinite(purchase) && purchase>0) {
+      cable.purchaseLengthMeters=purchase;
+    }
+    row.cable=cable;
     existing.push(row.cable);
   }
   return rows;

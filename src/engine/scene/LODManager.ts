@@ -1,17 +1,17 @@
 // ============================================================================
-// 3-Tier LOD Manager with Hysteresis
-// Overview (<0.35x) <-> Standard (0.35x..1.0x) <-> Detailed (>=1.0x)
+// 4-Tier LOD Manager with Hysteresis
+// Overview (<0.35x) <-> Standard (0.35x..0.90x) <-> Detailed <-> Micro (>=2x)
 // ============================================================================
 
-import { LODTier } from './types';
+import { LODTier, detailed as isDetail } from './types';
 import { RackContainer } from './RackContainer';
 import { DeviceContainer } from './DeviceContainer';
 
 export interface LODThresholds {
   overviewToStandard: number; // 0.35
   standardToOverview: number; // 0.33
-  standardToDetailed: number; // 1.02
-  detailedToStandard: number; // 0.98
+  standardToDetailed: number; // 0.90
+  detailedToStandard: number; // 0.88
 }
 
 export class LODManager {
@@ -21,11 +21,13 @@ export class LODManager {
   private _thresholds: LODThresholds = {
     overviewToStandard: 0.35,
     standardToOverview: 0.33,
-    standardToDetailed: 1.02,
-    detailedToStandard: 0.98,
+    standardToDetailed: 0.90,
+    detailedToStandard: 0.88,
   };
 
   private _detailQueue: DeviceContainer[] = [];
+  private owners = new WeakMap<DeviceContainer,RackContainer>();
+  private interrupted = new WeakSet<RackContainer>();
   private _detailQueueSet = new Set<DeviceContainer>();
   private _detailQueueHead = 0;
   public detailBuildBudgetMs = LODManager.DEFAULT_DETAIL_BUDGET_MS;
@@ -40,7 +42,7 @@ export class LODManager {
   }
 
   public hasPendingDetailBuilds(): boolean {
-    if (this._currentTier !== LODTier.DETAILED) {
+    if (!isDetail(this._currentTier)) {
       return false;
     }
     this.pruneQueueHead();
@@ -48,6 +50,10 @@ export class LODManager {
   }
 
   public clearDetailQueue(): void {
+    for (const dev of this._detailQueueSet) {
+      const owner = this.owners.get(dev);
+      if (owner) this.interrupted.add(owner);
+    }
     this._detailQueue = [];
     this._detailQueueSet.clear();
     this._detailQueueHead = 0;
@@ -56,7 +62,7 @@ export class LODManager {
   private pruneQueueHead(): void {
     while (this._detailQueueHead < this._detailQueue.length) {
       const dev = this._detailQueue[this._detailQueueHead]!;
-      if (!dev.destroyed && !dev.isDetailedBuilt && dev.currentLOD === LODTier.DETAILED) {
+      if (!dev.destroyed && !dev.isDetailedBuilt && isDetail(dev.currentLOD)) {
         return;
       }
       this._detailQueueSet.delete(dev);
@@ -68,14 +74,12 @@ export class LODManager {
   }
 
   private enqueueRackDetailBuilds(rack: RackContainer): void {
-    rack.currentLOD = LODTier.DETAILED;
-    rack.railsGraphics.visible = true;
-    rack.uSlotsContainer.visible = true;
-    rack.badgeContainer.visible = false;
+    this.interrupted.delete(rack);
+    rack.setLOD(this._currentTier, true);
 
     for (const dev of rack.deviceMap.values()) {
-      dev.setLOD(LODTier.DETAILED, false, true);
       if (!dev.isDetailedBuilt && !dev.destroyed && !this._detailQueueSet.has(dev)) {
+        this.owners.set(dev,rack);
         this._detailQueueSet.add(dev);
         this._detailQueue.push(dev);
       }
@@ -86,7 +90,7 @@ export class LODManager {
    * Processes queued DeviceContainer detailed port builds within the given millisecond budget.
    */
   public processDetailQueue(budgetMs = this.detailBuildBudgetMs): number {
-    if (this._currentTier !== LODTier.DETAILED) {
+    if (!isDetail(this._currentTier)) {
       if (this._detailQueueHead < this._detailQueue.length) {
         this.clearDetailQueue();
       }
@@ -110,10 +114,15 @@ export class LODManager {
       const dev = this._detailQueue[this._detailQueueHead++]!;
       this._detailQueueSet.delete(dev);
 
-      if (dev.destroyed || dev.isDetailedBuilt || dev.currentLOD !== LODTier.DETAILED) {
+      if (dev.destroyed || dev.isDetailedBuilt || !isDetail(dev.currentLOD)) {
         continue;
       }
 
+      const owner = this.owners.get(dev);
+      if (owner && !owner.visible) {
+        this.interrupted.add(owner);
+        continue;
+      }
       dev.ensureDetailedBuilt();
       builtCount++;
     }
@@ -149,6 +158,7 @@ export class LODManager {
         }
         break;
 
+      case LODTier.MICRO:
       case LODTier.DETAILED:
         if (scale < this._thresholds.detailedToStandard) {
           nextTier = scale < this._thresholds.standardToOverview ? LODTier.OVERVIEW : LODTier.STANDARD;
@@ -156,9 +166,11 @@ export class LODManager {
         break;
     }
 
+    if (scale>=2) nextTier=LODTier.MICRO;
+    else if (this._currentTier===LODTier.MICRO && scale<1.96 && isDetail(nextTier)) nextTier=LODTier.DETAILED;
     const changed = nextTier !== this._currentTier;
     this._currentTier = nextTier;
-    if (changed && nextTier !== LODTier.DETAILED) {
+    if (changed && !isDetail(nextTier)) {
       this.clearDetailQueue();
     }
     return { changed, tier: nextTier };
@@ -173,8 +185,8 @@ export class LODManager {
     force = false,
     deferDetailedBuild = false
   ): void {
-    if (this._currentTier !== LODTier.DETAILED || force || !deferDetailedBuild) {
-      if (this._currentTier !== LODTier.DETAILED || force) {
+    if (!isDetail(this._currentTier) || force || !deferDetailedBuild) {
+      if (!isDetail(this._currentTier) || force) {
         this.clearDetailQueue();
       }
       for (const rack of racks) {
@@ -196,9 +208,9 @@ export class LODManager {
    * Synchronizes culled racks that become visible to the active LOD tier.
    */
   public syncVisibleRacks(racks: Iterable<RackContainer>, deferDetailedBuild = false): void {
-    const shouldDefer = deferDetailedBuild && this._currentTier === LODTier.DETAILED;
+    const shouldDefer = deferDetailedBuild && isDetail(this._currentTier);
     for (const rack of racks) {
-      if (rack.visible && rack.currentLOD !== this._currentTier) {
+      if (rack.visible && (rack.currentLOD !== this._currentTier || (shouldDefer && this.interrupted.has(rack)))) {
         if (shouldDefer) {
           this.enqueueRackDetailBuilds(rack);
         } else {

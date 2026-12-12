@@ -50,11 +50,11 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
 
   useEffect(()=>{ setFilter(undefined); setFeedback(''); },[id,type]);
   useEffect(()=>()=> {
-    if (engine.portInteraction?.visibleCables) engine.filterCables();
+    if (engine.isolation) engine.filterCables();
   },[engine]);
   useEffect(()=>{
     if (!filter || !cable || group) {
-      if (engine.portInteraction?.visibleCables) engine.filterCables();
+      if (engine.isolation) engine.filterCables();
       return;
     }
     const ids = filter === 'solo' ? [cable.id] :

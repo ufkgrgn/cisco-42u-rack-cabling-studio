@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,Map,Expand,Shrink} from 'lucide-react';
 import type {PixiCanvas} from '../../engine/canvas/PixiCanvas';
-import {ViewHistory} from '../../engine/camera/ViewHistory';
+import {WorkspaceControls} from './WorkspaceControls';
+import {ViewHistory,type View} from '../../engine/camera/ViewHistory';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
 import {useProjectStore} from '../../core/state/projectStore';
 import {useSelectionStore} from '../../core/state/selectionStore';
@@ -101,13 +102,17 @@ export function WorkspaceNavigation({engine,host}:{engine:PixiCanvas;host:HTMLEl
   function travel(direction:1|-1) {
     if (engine.dragManager?.state?.isActive || !engine.camera) return;
     const view=history.step(direction);
-    if (!view) return;
+    if (view) restore(view);
+  }
+  function restore(view:View) {
+    if (!engine.camera || engine.dragManager?.state?.isActive) return;
     if (view.face!==useSelectionStore.getState().activeFace) engineBridge.emit('view:toggle-face',{face:view.face});
     engine.camera.setZoom(view.zoom);
     center(engine,view.x,view.y);
     refresh(n=>n+1);
   }
   return <div className="workspace-nav" role="group" aria-label="Workspace navigation">
+    <WorkspaceControls engine={engine} restore={restore}/>
     {map && <RackMap engine={engine}/>}
     <button disabled={!history.back || !!pending} onClick={()=>travel(-1)} aria-label="Previous view" title="Previous view"><ChevronLeft/></button>
     <button disabled={!history.forward || !!pending} onClick={()=>travel(1)} aria-label="Next view" title="Next view"><ChevronRight/></button>

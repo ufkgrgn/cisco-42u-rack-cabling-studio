@@ -5,8 +5,10 @@ import type { CableRouteItem } from './types';
 export class BundlePlanner {
   private groups=new Map<string,CableRouteItem[]>();
   private edges=new Map<CableRouteItem,readonly [number,number]>();
-  add(route:CableRouteItem,a:string,b:string,guide:string,exits:readonly [number,number]|undefined) {
-    if (route.routingStyle!=='structured' || !route.organizerYs) return;
+  private order=new Map<CableRouteItem,number>();
+  add(route:CableRouteItem,a:string,b:string,guide:string,exits:readonly [number,number]|undefined,sortKey=0) {
+    if (route.routingStyle!=='structured' || route.continuation) return;
+    if (!route.organizerYs) guide=guide || 'inter-rack';
     if (exits) {
       // On unassisted exits only spread outward, never back over a row of ports.
       guide='edge:'+guide;
@@ -17,14 +19,28 @@ export class BundlePlanner {
     let group=this.groups.get(key);
     if (!group) this.groups.set(key,group=[]);
     group.push(route);
+    this.order.set(route,sortKey);
   }
-  finish() {
-    for (const group of this.groups.values()) {
+  finish():string[][] {
+    const bundles:string[][]=[];
+    for (const [key,group] of this.groups) {
       if (group.length<2) continue;
+      group.sort((x,y)=>(this.order.get(x)??0)-(this.order.get(y)??0));
+      const usesRailOrTray=group.some(item=>
+        !item.organizerYs || item.viaSideDuct ||
+        Math.abs(item.organizerYs[0]!-item.organizerYs[item.organizerYs.length-1]!)>=0.5
+      );
+      if (usesRailOrTray) {
+        bundles.push(group.map(item=>{
+          item.bundleKey=key;
+          return item.id;
+        }));
+      }
       const tracks=Math.min(group.length,5);
       for (let i=0;i<group.length;i++) {
         const item=group[i]!;
-        const rows=item.organizerYs!;
+        const rows=item.organizerYs;
+        if (!rows) continue;
         const offset=((i%tracks)-(tracks-1)/2)*2.8;
         const delta=rows[1]!-rows[0]!;
         // Separate the two legs of a side-channel loop inside the same guide.
@@ -36,10 +52,11 @@ export class BundlePlanner {
           const center=(rows[0]!+rows[1]!)/2;
           const sign=delta<0?-1:1;
           item.organizerYs=[center-sign*(6+offset*.65),center+sign*(6+offset*.65)];
-        } else {
+        } else if (offset) {
           item.organizerYs=[rows[0]!+offset,rows[1]!+offset];
         }
       }
     }
+    return bundles;
   }
 }

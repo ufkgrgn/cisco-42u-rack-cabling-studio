@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SceneGraph } from '../../src/engine/scene/SceneGraph';
 import { RackContainer } from '../../src/engine/scene/RackContainer';
 import { FrustumCuller } from '../../src/engine/scene/FrustumCuller';
@@ -213,10 +213,34 @@ describe('Milestone M2: Scene Graph, RenderGroups, Frustum Culling & LOD (F1.4, 
       expect(resDetailedHyst.changed).toBe(false);
       expect(resDetailedHyst.tier).toBe(LODTier.DETAILED);
 
-      // Scaling down to 0.90 -> enters Standard
-      const resBackStandard = lod.evaluateScale(0.90);
+      expect(lod.evaluateScale(2).tier).toBe(LODTier.MICRO);
+      expect(lod.evaluateScale(1.99).tier).toBe(LODTier.MICRO);
+      expect(lod.evaluateScale(1.95).tier).toBe(LODTier.DETAILED);
+      expect(lod.evaluateScale(.9).tier).toBe(LODTier.DETAILED);
+      const resBackStandard = lod.evaluateScale(0.87);
       expect(resBackStandard.changed).toBe(true);
       expect(resBackStandard.tier).toBe(LODTier.STANDARD);
+    });
+
+    it('resumes interrupted cold builds after culling and returns to detail at 100%', () => {
+      const data = createTestRack('rack_0', 'Cab 1');
+      const rack = new RackContainer(data);
+      rack.syncDevices(data.devices,sampleCatalog);
+      const lod = new LODManager();
+      lod.evaluateScale(1);
+      lod.applyLOD([rack],false,true);
+      expect(lod.pendingDetailBuildCount).toBeGreaterThan(0);
+      rack.visible=false;
+      expect(lod.processDetailQueue(Infinity)).toBe(0);
+      lod.evaluateScale(.27);
+      lod.applyLOD([rack],false,true);
+      lod.evaluateScale(1);
+      lod.applyLOD([rack],false,true);
+      rack.visible=true;
+      lod.syncVisibleRacks([rack],true);
+      expect(lod.processDetailQueue(Infinity)).toBe(rack.deviceMap.size);
+      expect(lod.hasPendingDetailBuilds()).toBe(false);
+      rack.destroy({children:true});
     });
 
     it('toggles sub-container visibility in DeviceContainer and RackContainer', () => {
@@ -262,6 +286,24 @@ describe('Milestone M2: Scene Graph, RenderGroups, Frustum Culling & LOD (F1.4, 
       const rack = createTestRack('rack_0', 'Cab 1', 42, 0);
       sceneGraph.syncRacks([rack], sampleCatalog);
       dragManager = new DragManager(sceneGraph, EngineBridge.getInstance());
+    });
+
+    it('projects the same U number on 42U and 60U racks and clears guides on cancellation',()=>{
+      sceneGraph.syncRacks([createTestRack('rack_0','A',42),createTestRack('rack_1','B',60,740)],sampleCatalog);
+      // jsdom has no canvas font metrics for the unrelated floating drag label.
+      vi.spyOn(dragManager.ghost,'updateVisuals').mockImplementation(()=>{});
+      dragManager.startDrag({catalogItem:sampleCatalog.get('cisco-catalyst-9300')!});
+      const rack=sceneGraph.rackContainers.get('rack_0')!;
+      expect(dragManager.snap(rack,10,1)).toBe(9);
+      dragManager.smartSnap=false;
+      expect(dragManager.snap(rack,10,1)).toBe(10);
+      dragManager.handlePointerMove(250,432);
+      const guide=sceneGraph.interactionLayer.children.find(c=>c.label==='UnitAlignment')!;
+      expect(guide.height).toBeGreaterThan(18*32);
+      expect(guide.width).toBeGreaterThan(740);
+      dragManager.cancelDrag();
+      expect(guide.width).toBe(0);
+      dragManager.destroy();
     });
 
     it('detects collision when dragging over occupied units on same face', () => {

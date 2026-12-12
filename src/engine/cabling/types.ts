@@ -46,6 +46,7 @@ export type CableCategoryCode =
   (typeof CABLE_CATEGORY_CODE)[keyof typeof CABLE_CATEGORY_CODE];
 
 export type CableDuctSide = 'auto' | 'left' | 'right';
+export type CableViewMode = 'realistic' | 'schematic' | 'bundled' | 'hidden';
 
 /** Plain serializable world-space geometry for a single port endpoint */
 export interface CableEndpointGeometry {
@@ -93,6 +94,7 @@ export interface CableRouteItem {
    * rows are identical. Brush / metal-ring / duct organizers route directly.
    */
   viaSideDuct?: boolean;
+  bundleKey?: string;
 }
 
 export interface CableRouteOptions {
@@ -108,6 +110,8 @@ export interface CableRouteOptions {
   maxDuctLanes?: number;
   /** Maximum distinct parallel lanes on the overhead ladder tray */
   maxOverheadLanes?: number;
+  /** Collapse bundled runs onto shared duct/tray lanes and organizer centerlines */
+  bundled?: boolean;
 }
 
 /** Compact, structured-clone-friendly routing payload for main thread or Web Worker */

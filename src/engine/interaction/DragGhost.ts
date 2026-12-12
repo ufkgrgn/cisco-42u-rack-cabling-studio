@@ -38,9 +38,10 @@ export class DragGhost extends Container {
     isValid: boolean;
     snappedU?: number;
     originU?: number;
+    snapped?:boolean;
     reason?: string;
   }): void {
-    const key = [params.catalogId, params.uHeight, params.originU, params.snappedU, params.reason, params.isValid].join('|');
+    const key = [params.catalogId, params.uHeight, params.originU, params.snappedU,params.snapped, params.reason, params.isValid].join('|');
     if (key === this.lastVisual) return;
     this.lastVisual = key;
     const origin = params.originU ? 'U' + params.originU + ' → ' : '';
@@ -62,7 +63,7 @@ export class DragGhost extends Container {
           ? `U${params.snappedU}-U${params.snappedU + params.uHeight - 1}`
           : `U${params.snappedU}`;
 
-      this._label.text = `✓ ${origin}${uRange} | ${params.catalogId}`;
+      this._label.text = (params.snapped?'Snap · ':'')+`✓ ${origin}${uRange} | ${params.catalogId}`;
       this._label.style.fill = 0x92ffce;
     } else {
       // Crimson red tint for collision / invalid bounds

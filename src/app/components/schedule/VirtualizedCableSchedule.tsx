@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowRight, Cable, Search, Trash2, X } from 'lucide-react';
+import { stockLength, summarizeStockLengths } from '../../../core/domain/smartPatch';
+import { BulkEditCablesCommand, type CableEditEntry } from '../../../core/history/commands/CablingCommands';
 import { RemoveCableCommand } from '../../../core/history/commands/RemoveCableCommand';
 import { useHistoryStore } from '../../../core/state/historyStore';
 import { getProjectIndexes, useProjectStore } from '../../../core/state/projectStore';
@@ -37,6 +39,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
   const selectedId = useSelectionStore((s) => s.selectedId);
   const selectEntity = useSelectionStore((s) => s.select);
   const executeCommand = useHistoryStore((s) => s.executeCommand);
+  const currentRouteEpoch = useSyncExternalStore(engineBridge.subscribeRoutes, engineBridge.getRouteRevision);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState<number>(0);
@@ -102,6 +105,25 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
 
   const totalCount = filteredCables.length;
   const hasVisibleContainer = totalCount > 0;
+
+  const lengthSummary = useMemo(() => {
+    const stockValues: number[] = [];
+    const pendingUpdates: CableEditEntry[] = [];
+    for (const cable of filteredCables) {
+      const routed = engineBridge.routedLength(cable.id);
+      const needed = cable.measuredLengthMeters || routed || cable.lengthMeters;
+      const suggested = needed ? stockLength(needed) : undefined;
+      const effective = cable.purchaseLengthMeters ?? suggested;
+      if (effective && effective > 0) stockValues.push(effective);
+      if (suggested && cable.purchaseLengthMeters !== suggested) {
+        pendingUpdates.push({ cableId: cable.id, changes: { purchaseLengthMeters: suggested } });
+      }
+    }
+    return {
+      items: summarizeStockLengths(stockValues),
+      pendingUpdates,
+    };
+  }, [filteredCables, currentRouteEpoch]);
 
   useEffect(() => {
     if (viewportHeight !== undefined || !hasVisibleContainer) return;
@@ -223,6 +245,26 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
             </button>
           ))}
         </div>
+
+        {lengthSummary.items.length > 0 && (
+          <div className="schedule-lengths" data-testid="schedule-stock-lengths">
+            <div className="length-chips">
+              {lengthSummary.items.slice(0, 4).map((item) => (
+                <span key={item.meters}>{item.meters}m × {item.count}</span>
+              ))}
+            </div>
+            {lengthSummary.pendingUpdates.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  executeCommand(new BulkEditCablesCommand(lengthSummary.pendingUpdates, 'Apply standard lengths'))
+                }
+              >
+                Apply standard
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Virtualized List */}
@@ -261,6 +303,10 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
 
                 const fromLabel = fromDevice?.customLabel || cable.from.deviceInstanceId;
                 const toLabel = toDevice?.customLabel || cable.to.deviceInstanceId;
+                const routed = engineBridge.routedLength(cable.id);
+                const needed = cable.measuredLengthMeters || routed || cable.lengthMeters;
+                const suggested = needed ? stockLength(needed) : undefined;
+                const undersized = cable.purchaseLengthMeters != null && suggested != null && cable.purchaseLengthMeters < suggested;
 
                 return (
                   <div
@@ -295,9 +341,13 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                         <span className="text-xs uppercase px-1.5 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0">
                           {cable.category}
                         </span>
-                        {(cable.purchaseLengthMeters != null || cable.lengthMeters !== undefined) && (
-                          <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
-                            {cable.purchaseLengthMeters != null ? 'Order '+cable.purchaseLengthMeters : cable.lengthMeters}m
+                        {(cable.purchaseLengthMeters != null || cable.lengthMeters !== undefined || (routed != null && suggested != null)) && (
+                          <span className={`text-xs font-mono shrink-0 ${undersized ? 'text-amber-400' : 'text-[var(--text-muted)]'}`}>
+                            {cable.purchaseLengthMeters != null
+                              ? `Order ${cable.purchaseLengthMeters}m`
+                              : cable.lengthMeters !== undefined
+                                ? (suggested && suggested !== cable.lengthMeters ? `${cable.lengthMeters}m → ${suggested}m` : `${cable.lengthMeters}m`)
+                                : `~${Number(routed!.toFixed(1))}m → ${suggested}m`}
                           </span>
                         )}
                       </div>

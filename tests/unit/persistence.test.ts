@@ -497,6 +497,44 @@ describe('Milestone M1 & Phase 0: Persistence & Schema Invariant Tests', () => {
         ductSide:'left',extensions:{studioOrganizer:'org'},purchaseLengthMeters:2});
     });
 
+    it('replays device and rack ENGINEERING_UPDATE deltas on startup recovery', async () => {
+      const seededProject = {
+        ...baseProject,
+        racks: [{
+          ...baseProject.racks[0],
+          devices: [{
+            instanceId: 'sw-eng-1',
+            catalogId: 'cisco-catalyst-9300',
+            rackId: 'rack-1',
+            startU: 10,
+            uHeight: 1,
+            face: 'front' as const,
+          }],
+        }],
+      };
+      await storage.forceCheckpoint(seededProject);
+      await storage.logAction('ENGINEERING_UPDATE', {
+        rackId: 'rack-1',
+        deviceId: 'sw-eng-1',
+        config: {
+          extensions: { weightKg: 6.5, poeBudgetWatts: 740 },
+          portsConfig: { p1: { vlan: 100, poeWatts: 15.4, poeState: 'on' } },
+        },
+      }, seededProject);
+      await storage.logAction('ENGINEERING_UPDATE', {
+        rackId: 'rack-1',
+        deviceId: null,
+        config: {
+          extensions: { leftArea: 1200, rightArea: 1400 },
+        },
+      }, seededProject);
+
+      const { project } = await storage.recoverOnStartup(seededProject);
+      expect(project.racks[0]?.extensions).toEqual({ leftArea: 1200, rightArea: 1400 });
+      expect(project.racks[0]?.devices[0]?.extensions).toEqual({ weightKg: 6.5, poeBudgetWatts: 740 });
+      expect(project.racks[0]?.devices[0]?.portsConfig).toEqual({ p1: { vlan: 100, poeWatts: 15.4, poeState: 'on' } });
+    });
+
     it('logs actions to WAL and performs crash recovery on startup', async () => {
       // 1. Initial checkpoint
       await storage.forceCheckpoint(baseProject);
