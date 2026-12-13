@@ -9,6 +9,7 @@ import {opticalBudget} from '../../../core/domain/designReview';
 import {EditCableCommand} from '../../../core/history/commands/CablingCommands';
 import {ductLoad,failurePoints,feedStatus,numeric,poeLoad,polarity,portInfo,vlanColor,weightCenter} from '../../../core/domain/workspaceAnalysis';
 import type {DeviceInstance} from '../../../core/persistence/schemas';
+import {tx,useI18n} from '../../i18n';
 
 function field(data:FormData,key:string){
   const v=data.get(key);
@@ -21,10 +22,11 @@ function merge(prev:Record<string,unknown>|undefined,values:Record<string,unknow
   }
   return result;
 }
-const pct=(ratio?:number)=>ratio===undefined?'Unknown':(ratio*100).toFixed(1)+'%';
-const label=(d:DeviceInstance)=>'U'+d.startU+' · '+(d.customLabel||d.hostname||catalog.get(d.catalogId)?.modelTag||d.catalogId);
 
 export function EngineeringPanel({rackId}:{rackId:string}) {
+  const { t } = useI18n();
+  const pct=(ratio?:number)=>ratio===undefined?t('Bilinmiyor', 'Unknown'):(ratio*100).toFixed(1)+'%';
+  const label=(d:DeviceInstance)=>'U'+d.startU+' · '+(d.customLabel||d.hostname||catalog.get(d.catalogId)?.modelTag||d.catalogId);
   const project=useProjectStore(s=>s.project);
   const revision=useSyncExternalStore(engineBridge.subscribeRoutes,engineBridge.getRouteRevision);
   const rack=project.racks.find(r=>r.id===rackId);
@@ -51,8 +53,16 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
   const cable=cables.find(c=>c.id===cableId)??cables[0];
   const length=cable && (cable.measuredLengthMeters||engineBridge.routedLength(cable.id)||cable.lengthMeters);
   const optical=cable && length && cable.category==='fiber'?opticalBudget(cable,length):undefined;
-  const fields=[['maxReach','Max reach m'],['minBend','Min bend mm'],['actualBend','Field bend mm'],
-    ...(cable?.category==='fiber'?[['budgetDb','Link budget dB'],['dbPerKm','Loss dB/km'],['fixedDb','Splices + connectors dB']]:[])] as [string,string][];
+  const fields=[
+    ['maxReach',t('Maks. mesafe (m)', 'Max reach m')],
+    ['minBend',t('Min. bükülme (mm)', 'Min bend mm')],
+    ['actualBend',t('Saha bükülme (mm)', 'Field bend mm')],
+    ...(cable?.category==='fiber'?[
+      ['budgetDb',t('Hat bütçesi (dB)', 'Link budget dB')],
+      ['dbPerKm',t('Kayıp (dB/km)', 'Loss dB/km')],
+      ['fixedDb',t('Ek + konnektör (dB)', 'Splices + connectors dB')],
+    ]:[]),
+  ] as [string,string][];
   const powered=new Set(cables.filter(c=>c.category==='power').flatMap(c=>[c.from.deviceInstanceId,c.to.deviceInstanceId]));
   const feeds=rackDevices.filter(d=>catalog.get(d.catalogId)?.dualPsu || (catalog.get(d.catalogId)?.category!=='pdu'&&
     powered.has(d.instanceId)));
@@ -62,13 +72,14 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
   if(!rack) return null;
   function apply(command:EngineeringCommand|EditCableCommand) {
     const result=engineBridge.dispatchCommand(command);
-    setStatus(result.success?'Saved to project':result.error??'Update failed');
+    setStatus(result.success?tx('Projeye kaydedildi', 'Saved to project'):result.error??tx('Güncelleme başarısız', 'Update failed'));
   }
+  const polarityLabel = (val: string) => val === 'Mismatch' ? t('Uyumsuz', 'Mismatch') : val === 'OK' ? t('Tamam', 'OK') : t('Bilinmiyor', 'Unknown');
   return <section className="engineering-panel" data-testid="engineering-settings">
-    <header>Engineering · {rack.name}</header>
-    <div>Equipment center · {mass.heightU===undefined?'Unknown':(mass.missing?'Partial · ':'')+mass.heightU.toFixed(2)+' U above base'}</div>
-    <small>{mass.mass.toFixed(1)} kg known · {mass.missing} missing weights · cabinet excluded</small>
-    <details open><summary>VLAN & PoE</summary>
+    <header>{t('Mühendislik', 'Engineering')} · {rack.name}</header>
+    <div>{t('Ekipman ağırlık merkezi', 'Equipment center')} · {mass.heightU===undefined?t('Bilinmiyor', 'Unknown'):(mass.missing?t('Kısmi · ', 'Partial · '):'')+mass.heightU.toFixed(2)+' U '+t('taban üstü', 'above base')}</div>
+    <small>{mass.mass.toFixed(1)} kg {t('bilinen', 'known')} · {mass.missing} {t('eksik ağırlık · kabin hariç', 'missing weights · cabinet excluded')}</small>
+    <details open><summary>VLAN &amp; PoE</summary>
       {rack.devices.map(d=>{
         const model=catalog.get(d.catalogId);
         const load=poeLoad(d,model);
@@ -79,8 +90,8 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
           {vlans.map(v=><span key={v} style={{borderLeft:'5px solid #'+vlanColor(v).toString(16).padStart(6,'0')}}>VLAN {v}</span>)}
         </button>;
       })}
-      <small>Only entered loads count. Unconfigured ports have no overlay.</small>
-      {dev && <><label>Device<select value={dev.instanceId} onChange={e=>{setDevice(e.target.value);setPort('');setStatus('');}}>
+      <small>{t('Yalnızca girilen yükler sayılır. Yapılandırılmamış portlarda katman gösterilmez.', 'Only entered loads count. Unconfigured ports have no overlay.')}</small>
+      {dev && <><label>{t('Cihaz', 'Device')}<select value={dev.instanceId} onChange={e=>{setDevice(e.target.value);setPort('');setStatus('');}}>
         {rack.devices.map(d=><option key={d.instanceId} value={d.instanceId}>{label(d)}</option>)}</select></label>
       {port && <label>Port<select value={port.id} onChange={e=>{setPort(e.target.value);setStatus('');}}>
         {ports.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
@@ -97,23 +108,23 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
         apply(new EngineeringCommand(rackId,dev.instanceId,{extensions,portsConfig}));
       }}>
         {port && <><label>VLAN<input name="vlan" type="number" min="1" max="4094" defaultValue={cfg?.vlan}/></label>
-          <label>PoE load (W)<input name="watts" type="number" min="0" step="any" defaultValue={cfg?.watts}/></label></>}
-        {item?.category==='pdu'?<label>PDU feed<select name="feed" defaultValue={String(dev.extensions?.powerFeed??'')}><option value="">Unknown</option><option>A</option><option>B</option></select></label>:
-          <label>PoE budget (W)<input name="budget" type="number" min="0.01" step="any" defaultValue={numeric(dev.extensions?.poeBudgetWatts)}/></label>}
-        <label>Weight (kg)<input name="weight" type="number" min="0.01" step="any" placeholder={String(item?.weightKg??'')} defaultValue={numeric(dev.extensions?.weightKg)}/></label>
-        <button>Apply device settings</button>
+          <label>{t('PoE yükü (W)', 'PoE load (W)')}<input name="watts" type="number" min="0" step="any" defaultValue={cfg?.watts}/></label></>}
+        {item?.category==='pdu'?<label>{t('PDU beslemesi', 'PDU feed')}<select name="feed" defaultValue={String(dev.extensions?.powerFeed??'')}><option value="">{t('Bilinmiyor', 'Unknown')}</option><option>A</option><option>B</option></select></label>:
+          <label>{t('PoE bütçesi (W)', 'PoE budget (W)')}<input name="budget" type="number" min="0.01" step="any" defaultValue={numeric(dev.extensions?.poeBudgetWatts)}/></label>}
+        <label>{t('Ağırlık (kg)', 'Weight (kg)')}<input name="weight" type="number" min="0.01" step="any" placeholder={String(item?.weightKg??'')} defaultValue={numeric(dev.extensions?.weightKg)}/></label>
+        <button>{t('Cihaz ayarlarını uygula', 'Apply device settings')}</button>
       </form></>}
     </details>
-    <details><summary>A/B feeds · {feeds.length}</summary>
-      <small>Select a PDU under VLAN & PoE to assign A or B. Checks direct PDU links only.</small>
+    <details><summary>{t('A/B beslemeleri', 'A/B feeds')} · {feeds.length}</summary>
+      <small>{t('A veya B atamak için VLAN & PoE altından bir PDU seçin. Yalnızca doğrudan PDU bağlantılarını kontrol eder.', 'Select a PDU under VLAN & PoE to assign A or B. Checks direct PDU links only.')}</small>
       {feeds.map(d=><button key={d.instanceId} onClick={()=>select('device',d.instanceId)}>{label(d)} · {feedStatus(d,devices,cables,catalog)}</button>)}
     </details>
-    <details onToggle={e=>setFiberOpen(e.currentTarget.open)}><summary>Fiber polarity · {fibers.length}</summary>
-      <small>Single-strand TX/RX pairs. Choose a cable, then set both ends in Cable & duct settings.</small>
-      {fiberOpen && fibers.map(c=><button key={c.id} data-warn={polarity(c)==='Mismatch'} onClick={()=>{setCable(c.id);select('cable',c.id);}}>{c.id} · {polarity(c)}</button>)}
+    <details onToggle={e=>setFiberOpen(e.currentTarget.open)}><summary>{t('Fiber polarite', 'Fiber polarity')} · {fibers.length}</summary>
+      <small>{t('Tek damar TX/RX çiftleri. Bir kablo seçin, ardından Kablo ve kanal ayarlarından her iki ucu ayarlayın.', 'Single-strand TX/RX pairs. Choose a cable, then set both ends in Cable & duct settings.')}</small>
+      {fiberOpen && fibers.map(c=><button key={c.id} data-warn={polarity(c)==='Mismatch'} onClick={()=>{setCable(c.id);select('cable',c.id);}}>{c.id} · {polarityLabel(polarity(c))}</button>)}
     </details>
-    <details onToggle={e=>setLinksOpen(e.currentTarget.open)}><summary>Cable & duct settings</summary>
-      {linksOpen && cable && <><label>Cable<select value={cable.id} onChange={e=>{setCable(e.target.value);setStatus('');}}>
+    <details onToggle={e=>setLinksOpen(e.currentTarget.open)}><summary>{t('Kablo ve kanal ayarları', 'Cable & duct settings')}</summary>
+      {linksOpen && cable && <><label>{t('Kablo', 'Cable')}<select value={cable.id} onChange={e=>{setCable(e.target.value);setStatus('');}}>
         {cables.map(c=><option key={c.id} value={c.id}>{c.id} · {c.category}</option>)}</select></label>
       <form key={JSON.stringify([cable.id,cable.extensions])} onSubmit={e=>{
         e.preventDefault();const form=new FormData(e.currentTarget);
@@ -121,14 +132,14 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
           ...(cable.category==='fiber'?{fromSignal:field(form,'fromSignal'),toSignal:field(form,'toSignal')}:{})});
         apply(new EditCableCommand(cable.id,{extensions}));
       }}>
-        {cable.category==='fiber' && (['from','to'] as const).map(side=><label key={side}>{side} · {cable[side].portId}
+        {cable.category==='fiber' && (['from','to'] as const).map(side=><label key={side}>{side==='from'?t('Başlangıç', 'from'):t('Bitiş', 'to')} · {cable[side].portId}
           <select name={side+'Signal'} defaultValue={String(cable.extensions?.[side+'Signal']??'')}>
-            <option value="">Unknown</option><option>TX</option><option>RX</option></select></label>)}
-        <label>Diameter (mm)<input name="diameter" type="number" min="0.01" step="any" defaultValue={numeric(cable.extensions?.diameterMm)}/></label>
-        {fields.map(([k,label])=><label key={k}>{label}<input type="number" min="0" step="any" name={k} defaultValue={numeric(cable.extensions?.[k],true)}/></label>)}
-        <small className="full">Length · {length?.toFixed(2)} m ({cable.measuredLengthMeters?'measured':engineBridge.routedLength(cable.id)?'routed':'planned'}). Copper default limit 100 m. Bend targets are constrained by available space.</small>
-        {optical&&<small className="full" data-warn={optical.margin<0}>Loss {optical.loss.toFixed(2)} dB · margin {optical.margin.toFixed(2)} dB</small>}
-        <button>Apply cable settings</button>
+            <option value="">{t('Bilinmiyor', 'Unknown')}</option><option>TX</option><option>RX</option></select></label>)}
+        <label>{t('Çap (mm)', 'Diameter (mm)')}<input name="diameter" type="number" min="0.01" step="any" defaultValue={numeric(cable.extensions?.diameterMm)}/></label>
+        {fields.map(([k,lbl])=><label key={k}>{lbl}<input type="number" min="0" step="any" name={k} defaultValue={numeric(cable.extensions?.[k],true)}/></label>)}
+        <small className="full">{t('Uzunluk', 'Length')} · {length?.toFixed(2)} m ({cable.measuredLengthMeters?t('ölçülen', 'measured'):engineBridge.routedLength(cable.id)?t('yönlendirilen', 'routed'):t('planlanan', 'planned')}). {t('Bakır varsayılan sınırı 100 m. Bükülme hedefleri mevcut boşluğa bağlıdır.', 'Copper default limit 100 m. Bend targets are constrained by available space.')}</small>
+        {optical&&<small className="full" data-warn={optical.margin<0}>{t('Kayıp', 'Loss')} {optical.loss.toFixed(2)} dB · {t('marj', 'margin')} {optical.margin.toFixed(2)} dB</small>}
+        <button>{t('Kablo ayarlarını uygula', 'Apply cable settings')}</button>
       </form></>}
       {linksOpen&&rackDevices.filter(d=>catalog.get(d.catalogId)?.category==='organizer').map(d=>{
         const load=loads?.get(d.instanceId);
@@ -138,15 +149,15 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
           const usableAreaMm2=numeric(field(new FormData(e.currentTarget),'area'));
           apply(new EngineeringCommand(rackId,d.instanceId,{portsConfig:d.portsConfig,extensions:merge(d.extensions,{usableAreaMm2})}));
         }}>
-          <label className="full">U{d.startU} · Usable guide area (mm²)
+          <label className="full">U{d.startU} · {t('Kullanılabilir kılavuz alanı (mm²)', 'Usable guide area (mm²)')}
             <input name="area" type="number" min="0.01" step="any" defaultValue={area}/></label>
           <small className="full" data-warn={!!area&&!!load&&load.area>area}>
-            {load?load.count+' runs · '+(area&&load.missing<load.count?(load.missing?'≥ ':'')+pct(load.area/area):'Unknown')+' · '+load.missing+' missing diameters':'No visible runs'}
+            {load?load.count+' '+t('hat', 'runs')+' · '+(area&&load.missing<load.count?(load.missing?'≥ ':'')+pct(load.area/area):t('Bilinmiyor', 'Unknown'))+' · '+load.missing+' '+t('eksik çap', 'missing diameters'):t('Görünür hat yok', 'No visible runs')}
           </small>
-          <button>Apply guide area</button>
+          <button>{t('Kılavuz alanını uygula', 'Apply guide area')}</button>
         </form>;
       })}
-      <small>Visible face · total cable cross-section per side. Conservative estimate across the entire duct.</small>
+      <small>{t('Görünür yüz · taraf başına toplam kablo kesiti. Tüm kanal boyunca ihtiyatlı tahmin.', 'Visible face · total cable cross-section per side. Conservative estimate across the entire duct.')}</small>
       <form key={JSON.stringify(rack.extensions)} onSubmit={e=>{
         e.preventDefault();const form=new FormData(e.currentTarget);
         apply(new EngineeringCommand(rackId,null,{extensions:merge(rack.extensions,{leftArea:numeric(field(form,'leftArea')),rightArea:numeric(field(form,'rightArea')),
@@ -156,20 +167,21 @@ export function EngineeringPanel({rackId}:{rackId:string}) {
           const ids=new Set(ducts?.[side]);
           const area=numeric(rack.extensions?.[side+'Area']);
           const load=ductLoad(cables.filter(c=>ids.has(c.id)),area);
-          return <label key={side}>{side} area (mm²)<input type="number" min="0.01" step="any" name={side+'Area'} defaultValue={area}/>
-            <small data-warn={(load.ratio??0)>1}>{ducts?(!area || (ids.size && load.missing===ids.size)?'Unknown':(load.missing?'≥ ':'')+pct(load.ratio))+' · '+ids.size+' runs · '+load.missing+' unknown':'No routes'}</small></label>;
+          const sideLabel = side === 'left' ? t('Sol', 'left') : t('Sağ', 'right');
+          return <label key={side}>{sideLabel} {t('alan (mm²)', 'area (mm²)')}<input type="number" min="0.01" step="any" name={side+'Area'} defaultValue={area}/>
+            <small data-warn={(load.ratio??0)>1}>{ducts?(!area || (ids.size && load.missing===ids.size)?t('Bilinmiyor', 'Unknown'):(load.missing?'≥ ':'')+pct(load.ratio))+' · '+ids.size+' '+t('hat', 'runs')+' · '+load.missing+' '+t('bilinmiyor', 'unknown'):t('Rota yok', 'No routes')}</small></label>;
         })}
-        <small className="full">Distance from each outside cabinet edge to its duct center. Blank uses the midpoint between rail and wall.</small>
-        {(['left','right'] as const).map(side=><label key={side+'Inset'}>{side} inset mm
+        <small className="full">{t('Her dış kabin kenarından kanal merkezine mesafe. Boş bırakılırsa ray ile duvar arasındaki orta nokta kullanılır.', 'Distance from each outside cabinet edge to its duct center. Blank uses the midpoint between rail and wall.')}</small>
+        {(['left','right'] as const).map(side=><label key={side+'Inset'}>{side==='left'?t('Sol', 'left'):t('Sağ', 'right')} {t('iç pay (mm)', 'inset mm')}
           <input type="number" min="0" max={rack.widthMm/2} step="any" name={side+'Inset'}
             placeholder={String(Math.max(0,(rack.widthMm-482.6)/4).toFixed(1))}
             defaultValue={numeric(rack.extensions?.[side+'Inset'],true)}/>
         </label>)}
-        <button>Apply duct areas & positions</button>
+        <button>{t('Kanal alan ve konumlarını uygula', 'Apply duct areas & positions')}</button>
       </form>
     </details>
-    <details onToggle={e=>setRiskOpen(e.currentTarget.open)}><summary>Single points of failure · {bridges.length+cuts.length}</summary>
-      <small>Physical device graph including leaf links. Removing a listed device or cable splits a connected component. No VLAN or protocol simulation.</small>
+    <details onToggle={e=>setRiskOpen(e.currentTarget.open)}><summary>{t('Tek hata noktaları', 'Single points of failure')} · {bridges.length+cuts.length}</summary>
+      <small>{t('Yaprak bağlantılar dahil fiziksel cihaz grafiği. Listelenen bir cihazı veya kabloyu kaldırmak bağlı bileşeni böler. VLAN veya protokol simülasyonu yapılmaz.', 'Physical device graph including leaf links. Removing a listed device or cable splits a connected component. No VLAN or protocol simulation.')}</small>
       {cuts.map(d=><button key={d.instanceId} onClick={()=>select('device',d.instanceId)}>{label(d)}</button>)}
       {riskOpen && bridges.map(c=><button key={c.id} onClick={()=>select('cable',c.id)}>{c.id} · {c.from.portId} → {c.to.portId}</button>)}
     </details>

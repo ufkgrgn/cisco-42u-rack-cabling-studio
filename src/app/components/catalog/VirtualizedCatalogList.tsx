@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { DeviceCatalogItem } from '../../../core/types';
 import { CatalogCard } from './CatalogCard';
+import { useI18n } from '../../i18n';
 
 interface VirtualizedCatalogListProps {
   items: DeviceCatalogItem[];
@@ -19,6 +20,7 @@ export const VirtualizedCatalogList: React.FC<VirtualizedCatalogListProps> = ({
   onDeleteCustom,
   itemHeight = 130
 }) => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState<number>(0);
   const [viewportHeight, setViewportHeight] = useState<number>(500);
@@ -60,8 +62,8 @@ export const VirtualizedCatalogList: React.FC<VirtualizedCatalogListProps> = ({
   if (totalCount === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-gray-500">
-        <p className="text-xs catalog-count">0 donanım — filtreleri değiştirin</p>
-        <p className="text-[11px] text-gray-600 mt-1">Arama kriterlerine uygun donanım bulunamadı.</p>
+        <p className="text-xs catalog-count">{t('0 donanım — filtreleri değiştirin', '0 devices — adjust filters')}</p>
+        <p className="text-[11px] text-gray-600 mt-1">{t('Arama kriterlerine uygun donanım bulunamadı.', 'No devices match your search criteria.')}</p>
       </div>
     );
   }

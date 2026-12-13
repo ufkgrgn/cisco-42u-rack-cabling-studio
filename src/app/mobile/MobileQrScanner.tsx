@@ -7,6 +7,7 @@ import {
   getDevicePortEntries,
   resolveDeviceCatalogItem,
 } from './MobileRackList';
+import { useI18n } from '../i18n';
 
 export interface MobileQrScannerProps {
   onNavigateToRackDevice: (rackId: string, deviceInstanceId: string) => void;
@@ -121,6 +122,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
   onNavigateToTrace,
   renderPreview,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const [query, setQuery] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -166,11 +168,11 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
   };
 
   return (
-    <section aria-label="QR ve varlık etiketi tarayıcı" className="space-y-3">
+    <section aria-label={t('QR ve varlık etiketi tarayıcı', 'QR and asset tag scanner')} className="space-y-3">
       <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3">
         <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2">
           <QrCode className="h-4 w-4 text-[var(--accent)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">QR / Varlık Etiketi Sorgula</h2>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('QR / Varlık Etiketi Sorgula', 'QR / Asset Tag Lookup')}</h2>
         </div>
 
         <form
@@ -180,7 +182,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
           className="space-y-2"
         >
           <label htmlFor="qr-lookup-input" className="block text-xs text-[var(--text-muted)]">
-            QR kodu, varlık etiketi (Asset Tag), hostname veya cihaz ID girin
+            {t('QR kodu, varlık etiketi (Asset Tag), hostname veya cihaz ID girin', 'Enter QR code, asset tag, hostname, or device ID')}
           </label>
           <div className="relative">
             <Search
@@ -190,8 +192,8 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
             <input
               id="qr-lookup-input"
               type="search"
-              aria-label="QR veya varlık etiketi ara"
-              placeholder="Örn: AST-1001, dev-sw-1 veya core-sw-01"
+              aria-label={t('QR veya varlık etiketi ara', 'Search QR or asset tag')}
+              placeholder={t('Örn: AST-1001, dev-sw-1 veya core-sw-01', 'e.g., AST-1001, dev-sw-1, or core-sw-01')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#049fd9] focus:outline-none"
@@ -202,7 +204,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
         {quickPickSamples.length > 0 && (
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-[var(--text-muted)]">
-              Hızlı Saha Test Örnekleri
+              {t('Hızlı Saha Test Örnekleri', 'Quick Field Test Samples')}
             </span>
             <div className="flex flex-wrap gap-1.5">
               {quickPickSamples.map((sample) => (
@@ -226,7 +228,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
           role="status"
           className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-muted)]"
         >
-          "{query.trim()}" ile eşleşen kabin veya cihaz bulunamadı.
+          {t(`"${query.trim()}" ile eşleşen kabin veya cihaz bulunamadı.`, `No rack or device found matching "${query.trim()}".`)}
         </div>
       )}
 
@@ -240,11 +242,11 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
               <span className="text-sm font-bold text-[var(--text-primary)]">{resolved.displayName}</span>
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--text-muted)]">
-              <span>Kabin: {resolved.rack.name}</span>
+              <span>{t('Kabin:', 'Rack:')} {resolved.rack.name}</span>
               <span className="font-mono">ID: {resolved.device.instanceId}</span>
               {resolved.device.assetTag && (
                 <span className="font-mono text-emerald-300">
-                  Varlık: {resolved.device.assetTag}
+                  {t('Varlık:', 'Asset:')} {resolved.device.assetTag}
                 </span>
               )}
               {resolved.device.hostname && (
@@ -262,7 +264,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[#0380b0]"
             >
               <Server className="h-4 w-4" />
-              <span>Kabinde Aç</span>
+              <span>{t('Kabinde Aç', 'Open in Rack')}</span>
             </button>
             <button
               type="button"
@@ -270,7 +272,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#049fd9]/60 bg-[var(--accent)]/15 px-3 text-xs font-semibold text-[var(--accent)]"
             >
               <Route className="h-4 w-4" />
-              <span>Port İzle</span>
+              <span>{t('Port İzle', 'Trace Port')}</span>
             </button>
           </div>
         </div>
@@ -281,7 +283,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
           <div className="space-y-1">
             <div className="text-sm font-bold text-[var(--text-primary)]">{resolved.rack.name}</div>
             <div className="font-mono text-xs text-[var(--text-muted)]">
-              {resolved.rack.totalU}U · {resolved.rack.devices.length} cihaz
+              {resolved.rack.totalU}U · {resolved.rack.devices.length} {t('cihaz', 'devices')}
             </div>
           </div>
           <button
@@ -295,7 +297,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
             className="inline-flex w-full min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[#0380b0]"
           >
             <Server className="h-4 w-4" />
-            <span>Kabini Aç</span>
+            <span>{t('Kabini Aç', 'Open Rack')}</span>
           </button>
         </div>
       )}
@@ -311,7 +313,7 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
             className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-inset)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-[#049fd9]"
           >
             <Eye className="h-4 w-4 text-[var(--accent)]" />
-            <span>Salt Okunur 2D Önizleme</span>
+            <span>{t('Salt Okunur 2D Önizleme', 'Read-Only 2D Preview')}</span>
           </button>
         </div>
       )}
@@ -320,19 +322,19 @@ export const MobileQrScanner: React.FC<MobileQrScannerProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Salt Okunur 2D Önizleme"
+          aria-label={t('Salt Okunur 2D Önizleme', 'Read-Only 2D Preview')}
           className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-inset)]/95 p-3"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-2">
-            <span className="text-sm font-semibold text-[var(--text-primary)]">Salt Okunur 2D Önizleme</span>
+            <span className="text-sm font-semibold text-[var(--text-primary)]">{t('Salt Okunur 2D Önizleme', 'Read-Only 2D Preview')}</span>
             <button
               type="button"
-              aria-label="Önizlemeyi kapat"
+              aria-label={t('Önizlemeyi kapat', 'Close preview')}
               onClick={() => setPreviewOpen(false)}
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
-              <span className="ml-1">Kapat</span>
+              <span className="ml-1">{t('Kapat', 'Close')}</span>
             </button>
           </div>
           <div className="mt-3 flex-1 overflow-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-2">

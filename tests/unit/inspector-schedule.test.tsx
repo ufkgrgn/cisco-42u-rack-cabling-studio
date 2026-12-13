@@ -10,6 +10,7 @@ import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import type { CableRun, DeviceCatalogItem, ProjectV3 } from '../../src/core/persistence/schemas';
 import { engineBridge } from '../../src/engine/bridge/EngineBridge';
+import { useI18nStore } from '../../src/app/i18n';
 
 const TEST_CATALOG: Record<string, DeviceCatalogItem> = {
   'test-sw-24': {
@@ -186,6 +187,7 @@ function createBaseProject(): ProjectV3 {
 
 describe('ContextualInspector & VirtualizedCableSchedule', () => {
   beforeEach(() => {
+    useI18nStore.getState().setLocale('tr');
     useHistoryStore.getState().clearHistory();
     useSelectionStore.getState().clearSelection();
     useSelectionStore.getState().setActiveRack('rack-mdf');
@@ -210,7 +212,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(cableLabel(raw)).not.toBe(raw);
     expect(cableLabel('MDF-UPLINK-CORE-A-001')).toBe('MDF-UPLINK-CORE-A-001');
     for (const value of [raw,cableLabel(raw),'U10']) {
-      fireEvent.change(screen.getByLabelText('Search cables'),{target:{value}});
+      fireEvent.change(screen.getByLabelText('Kablo ara'),{target:{value}});
       expect(screen.getByText(cableLabel(raw))).toHaveAttribute('title',raw);
     }
   });
@@ -220,10 +222,10 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     let source = '';
     engineBridge.on('cabling:smart',({cable})=>{ source=cable?.id??''; });
     render(<ContextualInspector/>);
-    fireEvent.click(screen.getByRole('button',{name:'Connect'}));
+    fireEvent.click(screen.getByRole('button',{name:'Bağla'}));
     expect(source).toBe('cbl-patch-1');
     expect(useProjectStore.getState().getCableById(source)).toBeDefined();
-    expect(screen.getByRole('button',{name:/rack engineering summary/i})).toHaveAttribute('aria-expanded','false');
+    expect(screen.getByRole('button',{name:/kabin mühendislik özeti/i})).toHaveAttribute('aria-expanded','false');
   });
 
   it('edits device customLabel and traces multi-hop port circuit cleanly', () => {
@@ -236,7 +238,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(screen.getByText('U10..U10')).toBeInTheDocument();
 
     // Edit customLabel
-    const labelInput = screen.getByLabelText('Custom Label') as HTMLInputElement;
+    const labelInput = screen.getByLabelText('Özel Etiket') as HTMLInputElement;
     expect(labelInput.value).toBe('MDF-CORE-01');
     fireEvent.change(labelInput, { target: { value: 'MDF-CORE-RENAMED' } });
     expect(useProjectStore.getState().getDeviceById('dev-sw-mdf')?.customLabel).toBe(
@@ -245,22 +247,22 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
 
     // Check port occupancy badges
     const port1Row = screen.getByTestId('inspector-port-front-p1');
-    expect(within(port1Row).getByText('Occupied')).toBeInTheDocument();
+    expect(within(port1Row).getByText('Dolu')).toBeInTheDocument();
     const port2Row = screen.getByTestId('inspector-port-front-p2');
-    expect(within(port2Row).getByText('Free')).toBeInTheDocument();
+    expect(within(port2Row).getByText('Boş')).toBeInTheDocument();
 
     // Trace occupied port p1 -> PP front -> PP rear pass-through -> IDF switch
-    fireEvent.click(within(port1Row).getByRole('button', { name: /trace/i }));
+    fireEvent.click(within(port1Row).getByRole('button', { name: /portu izle/i }));
 
     const traceResult = screen.getByTestId('circuit-trace-result');
     expect(traceResult).toBeInTheDocument();
-    expect(within(traceResult).getByText('complete')).toBeInTheDocument();
-    expect(within(traceResult).getByText('Inter-Rack')).toBeInTheDocument();
+    expect(within(traceResult).getByText('tamamlandı')).toBeInTheDocument();
+    expect(within(traceResult).getByText('Kabinler Arası')).toBeInTheDocument();
     expect(within(traceResult).getAllByTestId('circuit-trace-hop')).toHaveLength(3);
     expect(within(traceResult).getByText(/19\.5m/)).toBeInTheDocument();
 
     // Remove device dispatches RemoveDeviceCommand
-    fireEvent.click(screen.getByRole('button', { name: /remove/i }));
+    fireEvent.click(screen.getByRole('button', { name: /kaldır/i }));
     expect(useProjectStore.getState().getDeviceById('dev-sw-mdf')).toBeUndefined();
     expect(useHistoryStore.getState().canUndo).toBe(true);
   });
@@ -281,7 +283,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(within(traceResult).getByText(/cbl-trunk-1/)).toBeInTheDocument();
 
     // Disconnect cable via RemoveCableCommand
-    fireEvent.click(within(cableInspector).getByRole('button', { name: /disconnect/i }));
+    fireEvent.click(within(cableInspector).getByRole('button', { name: /^kes$/i }));
     expect(useProjectStore.getState().getCableById('cbl-patch-1')).toBeUndefined();
     expect(useSelectionStore.getState().selectedId).toBeNull();
     expect(useHistoryStore.getState().canUndo).toBe(true);
@@ -311,12 +313,12 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     // Power budget should show CRITICAL (400W + 2200W = 2600W > 2000W PDU)
     const powerPanel = screen.getByTestId('rack-power-budget');
     expect(within(powerPanel).getByText('2600 W')).toBeInTheDocument();
-    expect(screen.getByTestId('power-status-badge')).toHaveTextContent('CRITICAL');
+    expect(screen.getByTestId('power-status-badge')).toHaveTextContent('KRİTİK');
 
     // Depth overflow issue detected & clicking it selects device and emits camera:pan-to
-    const engToggle = screen.getByRole('button', { name: /rack engineering summary/i });
+    const engToggle = screen.getByRole('button', { name: /kabin mühendislik özeti/i });
     expect(engToggle).toHaveAttribute('aria-expanded', 'true');
-    const errorFilterBtn = screen.getByRole('button', { name: 'error' });
+    const errorFilterBtn = screen.getByRole('button', { name: 'hata' });
     expect(errorFilterBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(errorFilterBtn);
     expect(errorFilterBtn).toHaveAttribute('aria-pressed', 'true');
@@ -388,7 +390,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     expect(scrolledRows.length).toBeLessThanOrEqual(40);
 
     // Search filter by rack name / cable ID finds cbl-4243 (index 4242 -> rack-idf "IDF Floor 2")
-    const searchInput = screen.getByLabelText('Search cables');
+    const searchInput = screen.getByLabelText('Kablo ara');
     fireEvent.change(searchInput, { target: { value: 'IDF Floor 2' } });
 
     const filteredRows = screen.getAllByTestId('cable-schedule-row');
@@ -427,7 +429,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     const secondRow = screen.getAllByTestId('cable-schedule-row')[1]!;
     const secondCableId = secondRow.getAttribute('data-cable-id')!;
     const deleteBtn = within(secondRow).getByRole('button', {
-      name: `Remove cable ${secondCableId}`,
+      name: `Kabloyu kaldır: ${secondCableId}`,
     });
     fireEvent.click(deleteBtn);
 
@@ -457,11 +459,11 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     const groupControls = screen.getByTestId('group-route-controls');
     expect(groupControls).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Group side duct'), { target: { value: 'right' } });
+    fireEvent.change(screen.getByLabelText('Grup yan kanalı'), { target: { value: 'right' } });
     expect(useProjectStore.getState().getCableById('cbl-patch-1')?.ductSide).toBe('right');
     expect(useProjectStore.getState().getCableById('cbl-patch-2')?.ductSide).toBe('right');
 
-    fireEvent.click(within(groupControls).getByRole('button', { name: /apply standard lengths/i }));
+    fireEvent.click(within(groupControls).getByRole('button', { name: /standart uzunlukları uygula/i }));
     expect(useProjectStore.getState().getCableById('cbl-patch-1')?.purchaseLengthMeters).toBe(1.5);
     expect(useProjectStore.getState().getCableById('cbl-patch-2')?.purchaseLengthMeters).toBe(1.5);
     unmount();
@@ -470,7 +472,7 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
     render(<VirtualizedCableSchedule itemHeight={64} viewportHeight={480} />);
     const summaryBar = screen.getByTestId('schedule-stock-lengths');
     expect(summaryBar).toBeInTheDocument();
-    const applyBtn = within(summaryBar).getByRole('button', { name: /apply standard/i });
+    const applyBtn = within(summaryBar).getByRole('button', { name: /standart uygula/i });
     fireEvent.click(applyBtn);
     expect(useProjectStore.getState().getCableById('cbl-trunk-1')?.purchaseLengthMeters).toBe(20);
   });

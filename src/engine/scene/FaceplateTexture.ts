@@ -1,11 +1,12 @@
 import { paintOrganizer } from './OrganizerArtwork';
 import { organizerKind } from '../spatial/organizerGeometry';
-import { paintPlate } from './FaceplateArtwork';
-import { Texture } from 'pixi.js';
+import { paintPlate, rj45Width, socketHeight } from './FaceplateArtwork';
+import { GraphicsContext, Texture } from 'pixi.js';
 import type { DeviceCatalogItem } from '../../core/types';
 import type { ResolvedDevicePort } from './DeviceContainer';
 
 interface Plate {
+  micro?: GraphicsContext;
   texture: Texture;
   front?: Texture;
   refs: number;
@@ -47,11 +48,60 @@ export function acquirePlate(item: DeviceCatalogItem, ports: ResolvedDevicePort[
   return plate;
 }
 
+// One immutable overlay per live front texture, allocated only on first close-up.
+export function microArtwork(item:DeviceCatalogItem,ports:readonly ResolvedDevicePort[],pitch:ReadonlyMap<number,number>) {
+  const plate=frontCache.get(item);
+  if (!plate || item.u!==1 || item.category==='organizer') return;
+  if (plate.micro) return plate.micro;
+  const g=new GraphicsContext();
+  const sockets=ports.filter(p=>p.type==='rj45').map(p=>{
+    const w=rj45Width(pitch.get(p.yPct)??Infinity);
+    const h=socketHeight(w,p.y);
+    return {x:p.x-w/2,y:p.y-h/2,w,h,flip:p.y>16};
+  }).filter(s=>s.w>=3 && s.h>=3);
+
+  // Recessed socket lips. Leave the polarizing notch and both lamp windows clear.
+  for (const {x,y,w,h} of sockets) g.rect(x+.45,y+.45,w-.9,h-.9);
+  if(sockets.length) g.stroke({width:.22,color:0x080b10,alpha:.94});
+  g.rect(25,1,478,.19).rect(25,29.96,478,.15);
+  for(const {x,y,w,h} of sockets) {
+    g.rect(x+.14,y+.08,w-.28,.17).rect(x+.23,y+h-.3,w-.46,.16);
+  }
+  g.fill({color:0xffffff,alpha:.75});
+  // Align each specular highlight with its underlying contact, mirrored by row.
+  for (const {x,y,w,h,flip} of sockets) {
+    const top=y+(flip ? .9 : h-2.95);
+    for(let pin=0;pin<8;pin++) {
+      const left=x+w*(.184+pin*.084);
+      g.rect(left,top+.88,w*.048,.4);
+      g.rect(left+w*.007,top+(flip ? .32 : 1.28),w*.014,.56);
+    }
+  }
+  if(sockets.length) g.fill({color:0xfff7bf,alpha:.94});
+
+  // Match the two rotations baked into the Phillips recesses.
+  for (const x of [12,516]) {
+    for(let arm=0;arm<4;arm++) {
+      const angle=(x===12?-.14:.21)+arm*Math.PI/2;
+      const c=Math.cos(angle),s=Math.sin(angle);
+      g.moveTo(x+.78*c+.86*s,16+.78*s-.86*c)
+        .lineTo(x+.78*c+2.88*s,16+.78*s-2.88*c)
+        .lineTo(x-.78*c+2.88*s,16-.78*s-2.88*c);
+    }
+    const a=Math.PI*1.08;
+    g.moveTo(x+4.95*Math.cos(a),16+4.95*Math.sin(a)).arc(x,16,4.95,a,Math.PI*1.64);
+  }
+  g.stroke({width:.18,color:0xffffff,alpha:.82});
+  plate.micro=g;
+  return g;
+}
+
 export function releasePlate(item: DeviceCatalogItem, rear = false): void {
   const cache = rear ? rearCache : frontCache;
   const plate = cache.get(item);
   if (plate && --plate.refs === 0) {
     cache.delete(item);
+    plate.micro?.destroy();
     plate.texture.destroy(true);
     plate.front?.destroy(true);
   }

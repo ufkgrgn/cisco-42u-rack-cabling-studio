@@ -9,8 +9,8 @@ import { drawDigits, patchStrips, portNumber } from './PortLegend';
 // ============================================================================
 
 import { portPreview } from './PortPreview';
-import { acquirePlate, releasePlate } from './FaceplateTexture';
-import { Container, DestroyOptions, Graphics, GraphicsContext, Sprite, Text } from 'pixi.js';
+import { acquirePlate, releasePlate, microArtwork } from './FaceplateTexture';
+import { Container, DestroyOptions, Graphics, Sprite, Text } from 'pixi.js';
 import type { DeviceInstance, DeviceCatalogItem, PortDefinition } from '../../core/types';
 import { createPortGlyph, getPortGlyphSpec, rj45Width } from './PortAtlas';
 import { LODTier, detailed as isDetail } from './types';
@@ -143,30 +143,14 @@ export class DeviceContainer extends Container {
     this.setActiveFace(face);
   }
 
-  private static readonly microCache=new WeakMap<DeviceCatalogItem,GraphicsContext>();
+
   private micro?:Graphics;
   // A separate, reusable inspection overlay. Plate and socket coordinates stay fixed.
   public showMicro() {
     if (!this._detailedBuilt || this.micro || !this.visible || !this.sharedPlate || this.rearPlate || !this._resolvedPorts.length) return;
-    let context=DeviceContainer.microCache.get(this.catalogItem);
-    if (!context) {
-      context=new GraphicsContext();
-      const copper=this._resolvedPorts.filter(p=>p.type==='rj45');
-      const pitch=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight).rows;
-      // Match the contact pitch and orientation on the base plate.
-      for (const p of copper) {
-        const w=rj45Width(pitch.get(p.yPct)??Infinity);
-        const h=Math.min(w*.84,Math.abs(p.y-16)<2 ? 12 : Math.min(10,Math.abs(p.y-16)*1.96),p.y*2-1,(32-p.y)*2-1);
-        const y=p.y>16?p.y-h/2+1.6:p.y+h/2-1.9;
-        for(let n=0;n<8;n++)context.rect(p.x+w*(-.316+n*.084),y,w*.046,.42);
-      }
-      if(copper.length)context.fill({color:0xffedaf,alpha:.68});
-      for(const p of copper)context.rect(p.x-1.46,p.y+(p.y>16?1:-1)*2.72,2.92,.28);
-      if(copper.length)context.fill(0x8793a2);
-      for(let y=1;y<this.heightPx-1;y+=1.4)context.rect(31,y,36,.11);
-      context.fill({color:0xffffff,alpha:.22});
-      DeviceContainer.microCache.set(this.catalogItem,context);
-    }
+    const pitch=portPreview(this.catalogItem,this.instance,this.activeFace,this.uHeight).rows;
+    const context=microArtwork(this.catalogItem,this._resolvedPorts,pitch);
+    if(!context)return;
     this.micro=this.detailedView.addChild(new Graphics({context}));
   }
 
@@ -528,7 +512,7 @@ export class DeviceContainer extends Container {
         if (plate.labelWidth) {
           const label = new Text({
             text: this.instance.customLabel || this.catalogItem.modelTag || this.catalogItem.name,
-            style: {fontFamily:'Arial',fontWeight:'bold',fontSize:6.5,fill:0xffffff},resolution:4,
+            style: {fontFamily:'Arial',fontWeight:'bold',fontSize:rear?6.5:7,fill:0xffffff},resolution:4,
           });
           label.anchor.set(.5);
           label.position.set((rear ? 32 : 29)+plate.labelWidth/2,rear ? 19*this.uHeight : 24);

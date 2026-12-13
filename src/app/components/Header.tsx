@@ -4,6 +4,7 @@ import {
   Download,
   FileCode2,
   FileJson,
+  Languages,
   Palette,
   RotateCcw,
   RotateCw,
@@ -20,6 +21,7 @@ import {
   importProjectFromJson,
 } from '../../core/persistence/export-import';
 import { useTheme, type ThemeName } from '../hooks/useTheme';
+import { tx, useI18n } from '../i18n';
 
 export interface HeaderProps {
   theme?: ThemeName;
@@ -31,11 +33,19 @@ export interface HeaderProps {
   onExportLegacyV1?: () => void;
 }
 
-const THEME_LABELS: Record<ThemeName, string> = {
-  dark: 'Graphite',
-  light: 'Light',
-  blueprint: 'Blueprint',
-  'high-contrast': 'Contrast',
+const THEME_LABELS_BY_LOCALE: Record<'tr' | 'en', Record<ThemeName, string>> = {
+  tr: {
+    dark: 'Koyu',
+    light: 'Açık',
+    blueprint: 'Mavi Baskı',
+    'high-contrast': 'Yüksek Kontrast',
+  },
+  en: {
+    dark: 'Graphite',
+    light: 'Light',
+    blueprint: 'Blueprint',
+    'high-contrast': 'Contrast',
+  },
 };
 
 function downloadJsonFile(filename: string, content: string): void {
@@ -60,10 +70,12 @@ export const Header: React.FC<HeaderProps> = ({
   const { project, setProject, reset } = useProjectStore();
   const { undo, redo, canUndo, canRedo, clearHistory } = useHistoryStore();
   const { theme: hookTheme, cycleTheme: hookCycleTheme } = useTheme();
+  const { locale, toggleLocale, t } = useI18n();
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; message: string } | null>(null);
 
   const activeTheme = propTheme ?? hookTheme;
   const handleCycleTheme = onCycleTheme ?? hookCycleTheme;
+  const themeLabels = THEME_LABELS_BY_LOCALE[locale];
 
   const showFeedback = (kind: 'error' | 'info', message: string) => {
     setFeedback({ kind, message });
@@ -81,10 +93,10 @@ export const Header: React.FC<HeaderProps> = ({
       const json = await exportProjectToJson(project);
       const slug = project.name.toLowerCase().replace(/\s+/g, '-');
       downloadJsonFile(`${slug}-v3-${Date.now()}.json`, json);
-      showFeedback('info', 'Exported V3 JSON');
+      showFeedback('info', tx('V3 JSON dışa aktarıldı', 'Exported V3 JSON'));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      showFeedback('error', `Export V3 failed: ${msg}`);
+      showFeedback('error', `${tx('V3 dışa aktarma başarısız', 'Export V3 failed')}: ${msg}`);
     }
   };
 
@@ -97,10 +109,10 @@ export const Header: React.FC<HeaderProps> = ({
       const json = exportProjectToLegacyV1Json(project);
       const slug = project.name.toLowerCase().replace(/\s+/g, '-');
       downloadJsonFile(`${slug}-legacy-v1-${Date.now()}.json`, json);
-      showFeedback('info', 'Exported Legacy V1 JSON');
+      showFeedback('info', tx('Eski V1 JSON dışa aktarıldı', 'Exported Legacy V1 JSON'));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      showFeedback('error', `Export V1 failed: ${msg}`);
+      showFeedback('error', `${tx('V1 dışa aktarma başarısız', 'Export V1 failed')}: ${msg}`);
     }
   };
 
@@ -117,12 +129,12 @@ export const Header: React.FC<HeaderProps> = ({
         useSelectionStore.getState().setActiveRack(res.project.activeRackId);
         useSelectionStore.getState().clearSelection();
         clearHistory();
-        showFeedback('info', `Imported ${res.project.name}`);
+        showFeedback('info', `${tx('İçe aktarıldı', 'Imported')}: ${res.project.name}`);
       } else {
         const msg =
           res.errors?.map((err) => `${err.path}: ${err.message}`).join('; ') ||
-          'Unknown import error';
-        showFeedback('error', `Import rejected: ${msg}`);
+          tx('Bilinmeyen içe aktarma hatası', 'Unknown import error');
+        showFeedback('error', `${tx('İçe aktarma reddedildi', 'Import rejected')}: ${msg}`);
       }
     };
     reader.readAsText(file);
@@ -191,8 +203,8 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => undo()}
             disabled={!canUndo}
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo"
+            title={t('Geri Al (Ctrl+Z)', 'Undo (Ctrl+Z)')}
+            aria-label={t('Geri Al', 'Undo')}
             className="p-1.5 rounded disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer hover:opacity-80"
             style={{ color: 'var(--text-primary)' }}
           >
@@ -202,8 +214,8 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => redo()}
             disabled={!canRedo}
-            title="Redo (Ctrl+Y)"
-            aria-label="Redo"
+            title={t('Yinele (Ctrl+Y)', 'Redo (Ctrl+Y)')}
+            aria-label={t('Yinele', 'Redo')}
             className="p-1.5 rounded disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer hover:opacity-80"
             style={{ color: 'var(--text-primary)' }}
           >
@@ -215,24 +227,17 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           data-testid="header-command-palette-btn"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k Meta+k"
           onClick={onOpenCommandPalette}
-          title="Command Palette (Ctrl+K)"
-          aria-label="Open Command Palette"
-          className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
+          title={t('Komut Paleti (Ctrl+K)', 'Command Palette (Ctrl+K)')}
+          aria-label={t('Komut Paletini Aç', 'Open Command Palette')}
+          className="command-trigger"
           style={buttonStyle}
         >
           <Search className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-          <span className="hidden lg:inline">Search</span>
-          <kbd
-            className="text-[10px] font-mono px-1 rounded border"
-            style={{
-              backgroundColor: 'var(--bg-primary)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            Ctrl+K
-          </kbd>
+          <span className="hidden lg:inline">{t('Ara', 'Search')}</span>
+          <kbd className="studio-key" aria-hidden="true">Ctrl+K</kbd>
         </button>
 
         {/* Theme Cycle Button */}
@@ -240,13 +245,36 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           data-testid="header-theme-btn"
           onClick={handleCycleTheme}
-          title={`Theme: ${THEME_LABELS[activeTheme]} (click to cycle)`}
-          aria-label={`Cycle theme (current: ${activeTheme})`}
+          title={t(
+            `Tema: ${themeLabels[activeTheme]} (değiştirmek için tıklayın)`,
+            `Theme: ${themeLabels[activeTheme]} (click to cycle)`
+          )}
+          aria-label={t(
+            `Temayı değiştir (mevcut: ${activeTheme})`,
+            `Cycle theme (current: ${activeTheme})`
+          )}
           className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
           style={buttonStyle}
         >
           <Palette className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-          <span className="hidden md:inline">{THEME_LABELS[activeTheme]}</span>
+          <span className="hidden md:inline">{themeLabels[activeTheme]}</span>
+        </button>
+
+        {/* TR / EN Language Switcher */}
+        <button
+          type="button"
+          data-testid="header-locale-btn"
+          onClick={toggleLocale}
+          title={t('Dili değiştir: English (EN)', 'Switch language: Türkçe (TR)')}
+          aria-label={t(
+            `Dil değiştir (mevcut: ${locale.toUpperCase()})`,
+            `Switch language (current: ${locale.toUpperCase()})`
+          )}
+          className="flex items-center gap-1 px-2 py-1.5 rounded border text-xs font-medium transition cursor-pointer hover:opacity-90"
+          style={buttonStyle}
+        >
+          <Languages className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+          <span>{locale.toUpperCase()}</span>
         </button>
 
         {/* NetBox YAML Import */}
@@ -254,8 +282,8 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           data-testid="header-netbox-import-btn"
           onClick={onOpenNetBoxImport}
-          title="Import NetBox Device-Type YAML"
-          aria-label="NetBox YAML Import"
+          title={t('NetBox Device-Type YAML İçe Aktar', 'Import NetBox Device-Type YAML')}
+          aria-label={t('NetBox YAML İçe Aktar', 'NetBox YAML Import')}
           className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
           style={buttonStyle}
         >
@@ -269,28 +297,28 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             data-testid="header-import-json-btn"
             onClick={onRequestImportProject}
-            title="Import JSON Project (V1 or V3)"
-            aria-label="Import JSON Project"
+            title={t('JSON Projesi İçe Aktar (V1 veya V3)', 'Import JSON Project (V1 or V3)')}
+            aria-label={t('JSON Projesi İçe Aktar', 'Import JSON Project')}
             className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
             style={buttonStyle}
           >
             <Upload className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            <span className="hidden lg:inline">Import</span>
+            <span className="hidden lg:inline">{t('İçe Aktar', 'Import')}</span>
           </button>
         ) : (
           <label
             data-testid="header-import-json-btn"
             className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs cursor-pointer transition hover:opacity-90"
             style={buttonStyle}
-            title="Import JSON Project (V1 or V3)"
+            title={t('JSON Projesi İçe Aktar (V1 veya V3)', 'Import JSON Project (V1 or V3)')}
           >
             <Upload className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            <span className="hidden lg:inline">Import</span>
+            <span className="hidden lg:inline">{t('İçe Aktar', 'Import')}</span>
             <input
               type="file"
               accept=".json"
               onChange={handleImportJson}
-              aria-label="Import JSON Project file"
+              aria-label={t('JSON Proje dosyası seç', 'Import JSON Project file')}
               className="hidden"
             />
           </label>
@@ -301,13 +329,13 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           data-testid="header-export-v3-btn"
           onClick={handleExportV3}
-          title="Export Signed V3 Project JSON"
-          aria-label="Export V3 JSON"
+          title={t('İmzalı V3 Proje JSON Dışa Aktar', 'Export Signed V3 Project JSON')}
+          aria-label={t('V3 JSON Dışa Aktar', 'Export V3 JSON')}
           className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
           style={buttonStyle}
         >
           <Download className="w-3.5 h-3.5" style={{ color: 'var(--status-ok)' }} />
-          <span className="hidden xl:inline">Export</span>
+          <span className="hidden xl:inline">{t('Dışa Aktar', 'Export')}</span>
           <span className="xl:hidden">V3</span>
         </button>
 
@@ -316,13 +344,13 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           data-testid="header-export-v1-btn"
           onClick={handleExportV1}
-          title="Export Legacy V1 Project JSON"
-          aria-label="Export Legacy V1 JSON"
+          title={t('Eski V1 Proje JSON Dışa Aktar', 'Export Legacy V1 Project JSON')}
+          aria-label={t('Eski V1 JSON Dışa Aktar', 'Export Legacy V1 JSON')}
           className="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs transition cursor-pointer hover:opacity-90"
           style={buttonStyle}
         >
           <FileJson className="w-3.5 h-3.5" style={{ color: 'var(--status-warn)' }} />
-          <span className="sr-only">Export V1</span>
+          <span className="sr-only">{t('V1 Dışa Aktar', 'Export V1')}</span>
           <span className="sr-only">V1</span>
         </button>
 
@@ -331,7 +359,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           data-testid="header-reset-btn"
           onClick={() => {
-            if (confirm('Reset workspace to empty default rack?')) {
+            if (confirm(t('Çalışma alanı boş varsayılan kabine sıfırlansın mı?', 'Reset workspace to empty default rack?'))) {
               reset();
               clearHistory();
               useSelectionStore.getState().clearSelection();
@@ -344,11 +372,11 @@ export const Header: React.FC<HeaderProps> = ({
             borderColor: 'var(--border-color)',
             color: 'var(--status-danger)',
           }}
-          title="Reset Workspace"
-          aria-label="Reset Workspace"
+          title={t('Çalışma Alanını Sıfırla', 'Reset Workspace')}
+          aria-label={t('Çalışma Alanını Sıfırla', 'Reset Workspace')}
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span className="sr-only">Reset</span>
+          <span className="sr-only">{t('Sıfırla', 'Reset')}</span>
         </button>
       </div>
     </header>

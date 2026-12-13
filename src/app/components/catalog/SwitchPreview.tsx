@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { DeviceCatalogItem } from '../../../core/types';
 import { computeParametricPortGeometry } from '../../../core/catalog/faceplateLayout';
+import { useI18n } from '../../i18n';
 
 function PlateCanvas({item, large=false}: {item:DeviceCatalogItem;large?:boolean}) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -36,11 +37,12 @@ function PlateCanvas({item, large=false}: {item:DeviceCatalogItem;large?:boolean
 }
 
 export function SwitchPreview({item}: {item:DeviceCatalogItem}) {
+  const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const [open,setOpen] = useState(false);
   return <>
-    <button type="button" className="switch-preview" title="Ön yüzü büyüt"
-      aria-label={'Ön yüzü büyüt · '+item.name}
+    <button type="button" className="switch-preview" title={t('Ön yüzü büyüt', 'Enlarge front face')}
+      aria-label={t('Ön yüzü büyüt · ', 'Enlarge front face · ')+item.name}
       onClick={()=>{setOpen(true);dialog.current?.showModal();}}>
       <PlateCanvas item={item} />
     </button>
@@ -50,7 +52,7 @@ export function SwitchPreview({item}: {item:DeviceCatalogItem}) {
       {open && <>
         <div className="flex items-center justify-between gap-4">
           <strong>{item.name}</strong>
-          <button type="button" onClick={()=>dialog.current?.close()} aria-label="Kapat"><X size={19}/></button>
+          <button type="button" onClick={()=>dialog.current?.close()} aria-label={t('Kapat', 'Close')}><X size={19}/></button>
         </div>
         <PlateCanvas item={item} large />
         <div className="flex gap-4 font-mono text-xs">

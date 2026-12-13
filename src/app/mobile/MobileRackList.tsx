@@ -5,6 +5,7 @@ import { useSelectionStore } from '../../core/state/selectionStore';
 import { calculateRackPowerBudget } from '../../core/domain';
 import { getCatalogItem } from '../../core/catalog/catalogRegistry';
 import type { DeviceCatalogItem } from '../../core/types';
+import { useI18n } from '../i18n';
 import type {
   CableRun,
   DeviceInstance,
@@ -126,6 +127,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
   onPatchFromPort,
   focusedDeviceId,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const setActiveRack = useProjectStore((s) => s.setActiveRack);
   const selectEntity = useSelectionStore((s) => s.select);
@@ -170,7 +172,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
   if (!activeRack || !powerBudget) {
     return (
       <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-muted)]">
-        Projede görüntülenecek kabin bulunamadı.
+        {t('Projede görüntülenecek kabin bulunamadı.', 'No rack found in this project.')}
       </div>
     );
   }
@@ -200,7 +202,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
   };
 
   return (
-    <section aria-label="Kabin ve cihaz listesi" className="space-y-3">
+    <section aria-label={t('Kabin ve cihaz listesi', 'Rack and device list')} className="space-y-3">
       {/* Rack Selector & Power / U Summary */}
       <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3">
         <div className="space-y-1.5">
@@ -208,18 +210,18 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
             htmlFor="mobile-rack-select"
             className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
           >
-            Aktif Kabin
+            {t('Aktif Kabin', 'Active Rack')}
           </label>
           <select
             id="mobile-rack-select"
-            aria-label="Kabin seçimi"
+            aria-label={t('Kabin seçimi', 'Select rack')}
             value={activeRack.id}
             onChange={(e) => handleRackChange(e.target.value)}
             className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
           >
             {project.racks.map((rack) => (
               <option key={rack.id} value={rack.id}>
-                {rack.name} ({rack.totalU}U · {rack.devices.length} cihaz)
+                {rack.name} ({rack.totalU}U · {rack.devices.length} {t('cihaz', 'devices')})
               </option>
             ))}
           </select>
@@ -227,7 +229,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
 
         <div className="grid grid-cols-3 gap-2 text-xs">
           <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
-            <div className="text-xs text-[var(--text-muted)]">U Doluluk</div>
+            <div className="text-xs text-[var(--text-muted)]">{t('U Doluluk', 'U Occupancy')}</div>
             <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)]">
               {usedU} / {activeRack.totalU}U
             </div>
@@ -235,14 +237,14 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
           <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
             <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
               <Zap className="h-3 w-3 text-amber-400" />
-              <span>Toplam Güç</span>
+              <span>{t('Toplam Güç', 'Total Power')}</span>
             </div>
             <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)]">
               {powerBudget.totalWatts} W
             </div>
           </div>
           <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-2.5">
-            <div className="text-xs text-[var(--text-muted)]">Akım / Isı</div>
+            <div className="text-xs text-[var(--text-muted)]">{t('Akım / Isı', 'Current / Heat')}</div>
             <div className="mt-0.5 font-mono text-xs font-semibold text-sky-300">
               {powerBudget.totalAmps}A · {Math.round(powerBudget.totalBtuPerHour)} BTU
             </div>
@@ -253,9 +255,9 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
           <div
             className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium ${statusStyles[powerBudget.status]}`}
           >
-            <span>PDU Yükü ({powerBudget.pduCount} PDU)</span>
+            <span>{t('PDU Yükü', 'PDU Load')} ({powerBudget.pduCount} PDU)</span>
             <span className="font-mono font-bold">
-              %{powerBudget.pduUtilizationPct ?? 0} ({powerBudget.pduCapacityWatts} W)
+              {t(`%${powerBudget.pduUtilizationPct ?? 0}`, `${powerBudget.pduUtilizationPct ?? 0}%`)} ({powerBudget.pduCapacityWatts} W)
             </span>
           </div>
         )}
@@ -264,10 +266,10 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
       {/* Top-to-Bottom Device List */}
       {sortedDevices.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)]/70 p-6 text-center text-sm text-[var(--text-muted)]">
-          Bu kabinde henüz cihaz bulunmuyor.
+          {t('Bu kabinde henüz cihaz bulunmuyor.', 'No devices mounted in this rack yet.')}
         </div>
       ) : (
-        <ul className="space-y-2.5" aria-label="Kabin cihazları">
+        <ul className="space-y-2.5" aria-label={t('Kabin cihazları', 'Rack devices')}>
           {sortedDevices.map((device) => {
             const catalogItem = resolveDeviceCatalogItem(project, device.catalogId);
             const displayName = getDeviceDisplayName(device, catalogItem);
@@ -315,7 +317,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                         </span>
                         {device.face === 'rear' && (
                           <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-xs font-medium text-slate-300">
-                            Arka
+                            {t('Arka', 'Rear')}
                           </span>
                         )}
                       </div>
@@ -344,15 +346,15 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                   <div className="border-t border-[var(--border-color)] px-3 pb-3 pt-2.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[var(--text-muted)]">
-                        Portlar ({filteredPorts.length}/{portEntries.length})
+                        {t('Portlar', 'Ports')} ({filteredPorts.length}/{portEntries.length})
                       </span>
                       {portEntries.length > 0 && (
-                        <div className="flex items-center gap-1" role="group" aria-label="Port filtresi">
+                        <div className="flex items-center gap-1" role="group" aria-label={t('Port filtresi', 'Port filter')}>
                           {(['all', 'occupied', 'free'] as const).map((filterKey) => {
                             const labelMap: Record<PortFilter, string> = {
-                              all: 'Tümü',
-                              occupied: 'Dolu',
-                              free: 'Boş',
+                              all: t('Tümü', 'All'),
+                              occupied: t('Dolu', 'Occupied'),
+                              free: t('Boş', 'Free'),
                             };
                             const active = portFilter === filterKey;
                             return (
@@ -378,11 +380,11 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                     {filteredPorts.length === 0 ? (
                       <div className="rounded-lg bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-muted)]">
                         {portEntries.length === 0
-                          ? 'Bu cihazda tanımlı port bulunmuyor.'
-                          : 'Seçili filtreye uygun port yok.'}
+                          ? t('Bu cihazda tanımlı port bulunmuyor.', 'No ports defined on this device.')
+                          : t('Seçili filtreye uygun port yok.', 'No ports match the selected filter.')}
                       </div>
                     ) : (
-                      <ul className="space-y-2" aria-label={`${displayName} portları`}>
+                      <ul className="space-y-2" aria-label={t(`${displayName} portları`, `${displayName} ports`)}>
                         {filteredPorts.map(({ port, face, cable }) => {
                           const isOccupied = cable !== undefined;
                           const peerText = cable
@@ -415,7 +417,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                                   )}
                                   {face === 'rear' && (
                                     <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
-                                      Arka
+                                      {t('Arka', 'Rear')}
                                     </span>
                                   )}
                                   <span
@@ -425,7 +427,7 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                                         : 'bg-gray-800 text-[var(--text-muted)] border border-[var(--border-color)]'
                                     }`}
                                   >
-                                    {isOccupied ? 'Dolu' : 'Boş'}
+                                    {isOccupied ? t('Dolu', 'Occupied') : t('Boş', 'Free')}
                                   </span>
                                 </div>
                                 {cable && peerText && (
@@ -443,24 +445,24 @@ export const MobileRackList: React.FC<MobileRackListProps> = ({
                               <div className="flex shrink-0 items-center gap-2">
                                 <button
                                   type="button"
-                                  aria-label={`Portu izle: ${displayName} ${port.name}`}
+                                  aria-label={t(`Portu izle: ${displayName} ${port.name}`, `Trace port: ${displayName} ${port.name}`)}
                                   onClick={() => onTracePort(device.instanceId, port.id)}
                                   className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#049fd9]/60 bg-[var(--accent)]/15 px-3 text-xs font-semibold text-[var(--accent)] active:bg-[var(--accent)]/30 sm:flex-initial"
                                 >
                                   <Route className="h-4 w-4" />
-                                  <span>İzle</span>
+                                  <span>{t('İzle', 'Trace')}</span>
                                 </button>
                                 {!isOccupied && onPatchFromPort && (
                                   <button
                                     type="button"
-                                    aria-label={`Yama başlat: ${displayName} ${port.name}`}
+                                    aria-label={t(`Yama başlat: ${displayName} ${port.name}`, `Start patch: ${displayName} ${port.name}`)}
                                     onClick={() =>
                                       onPatchFromPort(activeRack.id, device.instanceId, port.id, face)
                                     }
                                     className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/60 bg-emerald-950/60 px-3 text-xs font-semibold text-emerald-300 active:bg-emerald-900/60 sm:flex-initial"
                                   >
                                     <Cable className="h-4 w-4" />
-                                    <span>Yama</span>
+                                    <span>{t('Yama', 'Patch')}</span>
                                   </button>
                                 )}
                               </div>

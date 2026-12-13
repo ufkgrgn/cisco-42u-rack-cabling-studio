@@ -1,6 +1,7 @@
+import {useDensity} from '../../hooks/useDensity';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { cableLabel } from '../../../core/domain/cableLabels';
-import { endpointTitle } from '../PortReadout';
+import { endpointTitle, mediaName } from '../PortReadout';
 import { Plus, Cable, Search, Trash2, X } from 'lucide-react';
 import { stockLength, summarizeStockLengths } from '../../../core/domain/smartPatch';
 import { BulkEditCablesCommand, type CableEditEntry } from '../../../core/history/commands/CablingCommands';
@@ -10,6 +11,7 @@ import { getProjectIndexes, useProjectStore } from '../../../core/state/projectS
 import { useSelectionStore } from '../../../core/state/selectionStore';
 import type { CableCategory, CableRun } from '../../../core/types';
 import { engineBridge } from '../../../engine/bridge/EngineBridge';
+import { tx, useI18n } from '../../i18n';
 
 export interface VirtualizedCableScheduleProps {
   canConnect?: boolean;
@@ -20,12 +22,12 @@ export interface VirtualizedCableScheduleProps {
 
 type CategoryFilter = 'all' | CableCategory;
 
-const CATEGORY_FILTERS: readonly { id: CategoryFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'copper', label: 'Copper' },
-  { id: 'fiber', label: 'Fiber' },
-  { id: 'dac', label: 'DAC' },
-  { id: 'power', label: 'Power' },
+const CATEGORY_FILTERS: readonly { id: CategoryFilter; tr: string; en: string }[] = [
+  { id: 'all', tr: 'Tümü', en: 'All' },
+  { id: 'copper', tr: 'Bakır', en: 'Copper' },
+  { id: 'fiber', tr: 'Fiber', en: 'Fiber' },
+  { id: 'dac', tr: 'DAC', en: 'DAC' },
+  { id: 'power', tr: 'Enerji', en: 'Power' },
 ];
 
 const DEFAULT_ITEM_HEIGHT = 84;
@@ -35,9 +37,10 @@ const OVERSCAN_ROWS = 3;
 export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> = ({
   canConnect,
   onSelectCable,
-  itemHeight = DEFAULT_ITEM_HEIGHT,
+  itemHeight,
   viewportHeight,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const selectedType = useSelectionStore((s) => s.selectedType);
   const selectedId = useSelectionStore((s) => s.selectedId);
@@ -51,7 +54,8 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
-  const safeItemHeight = itemHeight > 0 ? itemHeight : DEFAULT_ITEM_HEIGHT;
+  const density=useDensity(s=>s.density);
+  const safeItemHeight = itemHeight && itemHeight>0 ? itemHeight : density==='compact'?72:density==='relaxed'?96:DEFAULT_ITEM_HEIGHT;
   const effectiveViewportHeight =
     viewportHeight !== undefined && viewportHeight > 0
       ? viewportHeight
@@ -207,31 +211,31 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
             <Cable className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Cables</span>
+            <span>{t('Kablolar', 'Cables')}</span>
           </div>
           <span data-testid="cable-schedule-count" className="text-xs font-mono text-[var(--text-muted)]">
             {totalCount} / {project.cables.length}
           </span>
-          {canConnect && <button className="wire-action" title="Connect with Smart Patch"
-            onClick={()=>engineBridge.emit('cabling:smart',{})}><Plus size={14}/>Connect</button>}
+          {canConnect && <button className="wire-action" title={t('Smart Patch ile bağla', 'Connect with Smart Patch')}
+            onClick={()=>engineBridge.emit('cabling:smart',{})}><Plus size={14}/>{t('Bağla', 'Connect')}</button>}
         </div>
 
         {/* Search Input */}
-        <div className="relative">
+        <div className="rail-search relative">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            aria-label="Search cables"
+            aria-label={t('Kablo ara', 'Search cables')}
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search cable ID, device, port, rack..."
+            placeholder={t('Kablo ID, cihaz, port, kabin ara...', 'Search cable ID, device, port, rack...')}
             className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] pl-8 pr-7 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#38bdf8]"
           />
           {searchQuery.length > 0 && (
             <button
               type="button"
-              aria-label="Clear cable search"
-              onClick={() => handleSearchChange('')}
+              aria-label={t('Kablo aramasını temizle', 'Clear cable search')}
+              onClick={e=>{e.currentTarget.parentElement?.querySelector('input')?.focus();handleSearchChange('');}}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -240,7 +244,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
         </div>
 
         {/* Category Filter Pills */}
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Cable category filter">
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t('Kablo kategori filtresi', 'Cable category filter')}>
           {CATEGORY_FILTERS.map((cat) => (
             <button
               key={cat.id}
@@ -253,7 +257,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                   : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {cat.label}
+              {t(cat.tr, cat.en)}
             </button>
           ))}
         </div>
@@ -269,10 +273,10 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
               <button
                 type="button"
                 onClick={() =>
-                  executeCommand(new BulkEditCablesCommand(lengthSummary.pendingUpdates, 'Apply standard lengths'))
+                  executeCommand(new BulkEditCablesCommand(lengthSummary.pendingUpdates, tx('Standart metrajları uygula', 'Apply standard lengths')))
                 }
               >
-                Apply standard
+                {t('Standart uygula', 'Apply standard')}
               </button>
             )}
           </div>
@@ -284,7 +288,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-[var(--text-muted)]">
           <Cable className="w-6 h-6 mb-2 opacity-40" />
           <p className="text-xs text-[var(--text-muted)]">
-            {project.cables.length === 0 ? 'No cables connected yet.' : 'No cables match current filters.'}
+            {project.cables.length === 0 ? t('Henüz bağlı kablo yok.', 'No cables connected yet.') : t('Mevcut filtrelere uyan kablo yok.', 'No cables match current filters.')}
           </p>
         </div>
       ) : (
@@ -344,12 +348,12 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                           <span title={cable.id}>{cable.name?.trim() || cableLabel(cable.id)}</span>
                         </span>
                         <span className="text-xs uppercase px-1.5 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0">
-                          {cable.category}
+                          {mediaName(cable.category)}
                         </span>
                         {(cable.purchaseLengthMeters != null || needed != null) && (
                           <span className={`text-xs font-mono shrink-0 ${undersized ? 'text-amber-400' : 'text-[var(--text-muted)]'}`}>
                             {cable.purchaseLengthMeters != null
-                              ? `Order ${cable.purchaseLengthMeters}m`
+                              ? `${t('Sipariş', 'Order')} ${cable.purchaseLengthMeters}m`
                               : (routed && !cable.measuredLengthMeters?'≈ ':'')+Number(needed!.toFixed(2))+' m'}
                           </span>
                         )}
@@ -369,8 +373,8 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
 
                     <button
                       type="button"
-                      aria-label={`Remove cable ${cable.id}`}
-                      title="Disconnect cable"
+                      aria-label={`${t('Kabloyu kaldır:', 'Remove cable')} ${cable.id}`}
+                      title={t('Kabloyu kes', 'Disconnect cable')}
                       onClick={(e) => handleDeleteCable(e, cable.id)}
                       className="p-1.5 rounded text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/15 transition cursor-pointer shrink-0"
                     >

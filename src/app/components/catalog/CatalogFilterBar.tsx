@@ -1,5 +1,6 @@
 import React from 'react';
 import { Star, Zap, RotateCcw } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 interface CatalogFilterBarProps {
   activeCategory: string;
@@ -17,17 +18,17 @@ interface CatalogFilterBarProps {
 }
 
 const CATEGORIES = [
-  { id: 'all', label: 'Tümü' },
-  { id: 'switch', label: 'Switch' },
-  { id: 'fiber-switch', label: 'Fiber switch' },
-  { id: 'compact', label: 'Kompakt' },
-  { id: 'router', label: 'Router' },
-  { id: 'server', label: 'Server' },
-  { id: 'patch-panel', label: 'Patch' },
-  { id: 'pdu', label: 'PDU/ATS' },
-  { id: 'organizer', label: 'Düzenleyici' },
-  { id: 'accessory', label: 'Aksesuar' },
-  { id: 'custom', label: 'Özel [Custom]' }
+  { id: 'all', tr: 'Tümü', en: 'All' },
+  { id: 'switch', tr: 'Switch', en: 'Switch' },
+  { id: 'fiber-switch', tr: 'Fiber switch', en: 'Fiber switch' },
+  { id: 'compact', tr: 'Kompakt', en: 'Compact' },
+  { id: 'router', tr: 'Router', en: 'Router' },
+  { id: 'server', tr: 'Sunucu', en: 'Server' },
+  { id: 'patch-panel', tr: 'Patch', en: 'Patch' },
+  { id: 'pdu', tr: 'PDU/ATS', en: 'PDU/ATS' },
+  { id: 'organizer', tr: 'Düzenleyici', en: 'Organizer' },
+  { id: 'accessory', tr: 'Aksesuar', en: 'Accessory' },
+  { id: 'custom', tr: 'Özel', en: 'Custom' },
 ];
 
 const U_PRESETS = ['all', '1', '2', '3', '4', '5+'];
@@ -46,6 +47,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
   onClearFilters,
   hasActiveFilters
 }) => {
+  const { t } = useI18n();
   return (
     <div className="space-y-2 py-1 select-none">
       {/* Category Pills */}
@@ -61,7 +63,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
                 : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[#374151]'
             }`}
           >
-            {c.label}
+            {t(c.tr, c.en)}
           </button>
         ))}
       </div>
@@ -74,13 +76,13 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
           onChange={(e) => onSelectManufacturer(e.target.value)}
           className="bg-[var(--bg-elevated)] border border-[#374151] rounded px-1.5 py-0.5 text-[var(--text-primary)] focus:outline-none focus:border-sky-500 text-[11px]"
         >
-          <option value="all">Marka: Tümü</option>
+          <option value="all">{t('Marka: Tümü', 'Vendor: All')}</option>
           <option value="cisco">Cisco</option>
           <option value="dell">Dell</option>
           <option value="hpe">HPE</option>
           <option value="estap">Estap</option>
-          <option value="generic">Generic</option>
-          <option value="custom">Custom</option>
+          <option value="generic">{t('Genel', 'Generic')}</option>
+          <option value="custom">{t('Özel', 'Custom')}</option>
         </select>
 
         {/* U Height Select */}
@@ -97,7 +99,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
                   : 'text-[var(--text-muted)] hover:text-white'
               }`}
             >
-              {u === 'all' ? 'Tümü' : `${u}U`}
+              {u === 'all' ? t('Tümü', 'All') : `${u}U`}
             </button>
           ))}
         </div>
@@ -107,7 +109,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
           <button
             type="button"
             onClick={onTogglePoe}
-            title="Sadece PoE Portlu Cihazlar"
+            title={t('Sadece PoE Portlu Cihazlar', 'PoE Devices Only')}
             className={`p-1 rounded border transition ${
               poeOnly
                 ? 'bg-amber-500/20 border-amber-500 text-amber-300'
@@ -120,7 +122,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
           <button
             type="button"
             onClick={onToggleFavorites}
-            title="Sadece Yıldızlı Favoriler"
+            title={t('Sadece Yıldızlı Favoriler', 'Starred Favorites Only')}
             className={`p-1 rounded border transition ${
               favoritesOnly
                 ? 'bg-yellow-500/20 border-yellow-500 text-yellow-300'
@@ -134,7 +136,7 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
             <button
               type="button"
               onClick={onClearFilters}
-              title="Filtreleri Temizle"
+              title={t('Filtreleri Temizle', 'Clear Filters')}
               className="p-1 rounded bg-rose-950/40 border border-rose-800/60 text-rose-400 hover:bg-rose-900/60 transition"
             >
               <RotateCcw className="w-3 h-3" />

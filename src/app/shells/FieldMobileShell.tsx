@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Cable,
   Download,
+  Languages,
   QrCode,
   Route,
   Server,
@@ -16,6 +17,7 @@ import { MobileRackList, resolveDeviceCatalogItem } from '../mobile/MobileRackLi
 import { MobilePortTrace } from '../mobile/MobilePortTrace';
 import { MobileQuickPatch } from '../mobile/MobileQuickPatch';
 import { MobileQrScanner } from '../mobile/MobileQrScanner';
+import { useI18n } from '../i18n';
 
 export type MobileTabId = 'racks' | 'trace' | 'patch' | 'qr';
 
@@ -42,13 +44,14 @@ interface PatchSourceState {
 
 const MOBILE_TABS: ReadonlyArray<{
   id: MobileTabId;
-  label: string;
+  tr: string;
+  en: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'racks', label: 'Kabinler', icon: Server },
-  { id: 'trace', label: 'İzle', icon: Route },
-  { id: 'patch', label: 'Yama & Not', icon: Cable },
-  { id: 'qr', label: 'QR', icon: QrCode },
+  { id: 'racks', tr: 'Kabinler', en: 'Racks', icon: Server },
+  { id: 'trace', tr: 'İzle', en: 'Trace', icon: Route },
+  { id: 'patch', tr: 'Yama & Not', en: 'Patch & Note', icon: Cable },
+  { id: 'qr', tr: 'QR', en: 'QR', icon: QrCode },
 ];
 
 export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
@@ -58,6 +61,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
   onCycleTheme,
   renderPreview,
 }) => {
+  const { locale, toggleLocale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const setActiveRack = useProjectStore((s) => s.setActiveRack);
   const setSelectionRack = useSelectionStore((s) => s.setActiveRack);
@@ -177,40 +181,48 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
           </div>
         </div>
 
-        {(onImportProject || onExportProject || onCycleTheme) && (
-          <div className="flex shrink-0 items-center gap-1.5">
-            {onImportProject && (
-              <button
-                type="button"
-                aria-label="Proje içe aktar"
-                onClick={onImportProject}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-sky-300"
-              >
-                <Upload className="h-4 w-4" />
-              </button>
-            )}
-            {onExportProject && (
-              <button
-                type="button"
-                aria-label="Proje dışa aktar"
-                onClick={onExportProject}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-emerald-300"
-              >
-                <Download className="h-4 w-4" />
-              </button>
-            )}
-            {onCycleTheme && (
-              <button
-                type="button"
-                aria-label="Tema değiştir"
-                onClick={onCycleTheme}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-amber-300"
-              >
-                <SunMoon className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onImportProject && (
+            <button
+              type="button"
+              aria-label={t('Proje içe aktar', 'Import project')}
+              onClick={onImportProject}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-sky-300"
+            >
+              <Upload className="h-4 w-4" />
+            </button>
+          )}
+          {onExportProject && (
+            <button
+              type="button"
+              aria-label={t('Proje dışa aktar', 'Export project')}
+              onClick={onExportProject}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-emerald-300"
+            >
+              <Download className="h-4 w-4" />
+            </button>
+          )}
+          {onCycleTheme && (
+            <button
+              type="button"
+              aria-label={t('Tema değiştir', 'Cycle theme')}
+              onClick={onCycleTheme}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] text-amber-300"
+            >
+              <SunMoon className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="mobile-locale-btn"
+            aria-label={t(`Dil değiştir (mevcut: ${locale.toUpperCase()})`, `Switch language (current: ${locale.toUpperCase()})`)}
+            onClick={toggleLocale}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-2 text-xs font-semibold text-[var(--accent)]"
+          >
+            <Languages className="h-4 w-4" />
+            <span>{locale.toUpperCase()}</span>
+          </button>
+        </div>
       </header>
       <ProjectTabs/>
 
@@ -222,7 +234,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
         className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 pb-24"
       >
         {activeTab === 'racks' && <div className="field-shortcuts">
-          <button onClick={() => {setTraceTarget(null); setActiveTab('trace');}}><FieldSearch size={17}/> Cihaz veya port ara</button>
+          <button onClick={() => {setTraceTarget(null); setActiveTab('trace');}}><FieldSearch size={17}/> {t('Cihaz veya port ara', 'Search device or port')}</button>
           <button onClick={() => setActiveTab('qr')}><ScanLine size={18}/> QR</button>
         </div>}
         {activeTab === 'racks' && (
@@ -254,12 +266,12 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
 
       {/* Fixed 4-Tab Bottom Navigation Bar */}
       <nav
-        aria-label="Saha gezinme menüsü"
+        aria-label={t('Saha gezinme menüsü', 'Field navigation')}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-color)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
       >
         <div
           role="tablist"
-          aria-label="Saha sekmeleri"
+          aria-label={t('Saha sekmeleri', 'Field tabs')}
           onKeyDown={handleTabKeyDown}
           className="flex items-stretch justify-around px-1 py-1"
         >
@@ -283,7 +295,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
                 }`}
               >
                 <Icon className="h-5 w-5" />
-                <span>{tab.label}</span>
+                <span>{t(tab.tr, tab.en)}</span>
               </button>
             );
           })}

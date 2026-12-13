@@ -6,8 +6,10 @@ import {stockLength,summarizeStockLengths} from '../../../core/domain/smartPatch
 import {BulkEditCablesCommand,EditCableCommand,type CableChanges,type CableEditEntry} from '../../../core/history/commands/CablingCommands';
 import {engineBridge} from '../../../engine/bridge/EngineBridge';
 import {catalogRegistry} from '../../../core/catalog/catalogRegistry';
+import {tx,useI18n} from '../../i18n';
 
 export function RouteControls({cable}:{cable:CableRun}) {
+  const { t } = useI18n();
   const routed=useSyncExternalStore(engineBridge.subscribeRoutes,()=>engineBridge.routedLength(cable.id));
   const rack=useProjectStore(s=>s.getIndexes().rackById.get(cable.from.rackId));
   const guides=cable.from.rackId===cable.to.rackId && cable.from.face===cable.to.face ?
@@ -17,31 +19,32 @@ export function RouteControls({cable}:{cable:CableRun}) {
   const needed=cable.measuredLengthMeters || routed;
   const suggested=needed ? stockLength(needed) : undefined;
   return <section className="route-controls">
-    {cable.routingStyle==='structured' && <details className="inspector-fold"><summary>Side duct & organizer</summary>
-      <label>Side duct<select value={cable.ductSide??'auto'} onChange={e=>edit({ductSide:e.target.value as CableRun['ductSide']})}>
-        <option value="auto">Automatic</option><option value="left">Left</option><option value="right">Right</option>
+    {cable.routingStyle==='structured' && <details className="inspector-fold"><summary>{t('Yan kanal ve düzenleyici', 'Side duct & organizer')}</summary>
+      <label>{t('Yan kanal', 'Side duct')}<select value={cable.ductSide??'auto'} onChange={e=>edit({ductSide:e.target.value as CableRun['ductSide']})}>
+        <option value="auto">{t('Otomatik', 'Automatic')}</option><option value="left">{t('Sol', 'Left')}</option><option value="right">{t('Sağ', 'Right')}</option>
       </select></label>
-      {!!guides.length && <label>Organizer<select value={guide?.instanceId??''} onChange={e=>{
+      {!!guides.length && <label>{t('Düzenleyici', 'Organizer')}<select value={guide?.instanceId??''} onChange={e=>{
         const extensions={...cable.extensions};
         if (e.target.value) extensions.studioOrganizer=e.target.value;else delete extensions.studioOrganizer;
         edit({extensions});
       }}>
-        <option value="">Automatic</option>{guides.map(d=><option key={d.instanceId} value={d.instanceId}>U{d.startU} · {d.customLabel || catalogRegistry.get(d.catalogId)?.name}</option>)}
+        <option value="">{t('Otomatik', 'Automatic')}</option>{guides.map(d=><option key={d.instanceId} value={d.instanceId}>U{d.startU} · {d.customLabel || catalogRegistry.get(d.catalogId)?.name}</option>)}
       </select></label>}
       <label><input type="checkbox" checked={cable.extensions?.studioBundle!==false}
-        onChange={e=>edit({extensions:{...cable.extensions,studioBundle:e.target.checked}})}/> Bundle parallel runs</label>
-      <small>In Cabling, drag the selected cable onto a side duct or organizer.</small>
+        onChange={e=>edit({extensions:{...cable.extensions,studioBundle:e.target.checked}})}/> {t('Paralel hatları demetle', 'Bundle parallel runs')}</label>
+      <small>{t('Kablolama modunda seçili kabloyu bir yan kanala veya düzenleyiciye sürükleyin.', 'In Cabling, drag the selected cable onto a side duct or organizer.')}</small>
     </details>}
-    {!!cable.measuredLengthMeters&&<div>Measured · {cable.measuredLengthMeters} m</div>}
+    {!!cable.measuredLengthMeters&&<div>{t('Ölçülen', 'Measured')} · {cable.measuredLengthMeters} m</div>}
     <PhysicalCable cable={cable}/>
     {suggested ? <button disabled={cable.purchaseLengthMeters===suggested} onClick={()=>edit({purchaseLengthMeters:suggested})}>
-      {cable.purchaseLengthMeters===suggested?'Purchase length':'Use standard length'} · {suggested} m
-    </button> : needed ? <small>Custom length required</small> : null}
-    {cable.purchaseLengthMeters && cable.purchaseLengthMeters!==suggested && <small>Current order · {cable.purchaseLengthMeters} m</small>}
+      {cable.purchaseLengthMeters===suggested?t('Sipariş uzunluğu', 'Purchase length'):t('Standart uzunluğu kullan', 'Use standard length')} · {suggested} m
+    </button> : needed ? <small>{t('Özel uzunluk gerekli', 'Custom length required')}</small> : null}
+    {cable.purchaseLengthMeters && cable.purchaseLengthMeters!==suggested && <small>{t('Mevcut sipariş', 'Current order')} · {cable.purchaseLengthMeters} m</small>}
   </section>;
 }
 
 export function GroupRouteControls({cables}:{cables:readonly CableRun[]}) {
+  const { t } = useI18n();
   useSyncExternalStore(engineBridge.subscribeRoutes,engineBridge.getRouteRevision);
   const indexes=useProjectStore(s=>s.getIndexes());
   if (!cables.length) return null;
@@ -84,7 +87,7 @@ export function GroupRouteControls({cables}:{cables:readonly CableRun[]}) {
     const ductSide=value as CableRun['ductSide'];
     engineBridge.dispatchCommand(new BulkEditCablesCommand(
       cables.map(c=>({cableId:c.id,changes:{ductSide,routingStyle:'structured'}})),
-      'Set group side duct'
+      tx('Grup yan kanalını ayarla', 'Set group side duct')
     ));
   };
 
@@ -97,43 +100,43 @@ export function GroupRouteControls({cables}:{cables:readonly CableRun[]}) {
         else delete extensions.studioOrganizer;
         return {cableId:c.id,changes:{routingStyle:'structured',extensions}};
       }),
-      'Set group organizer'
+      tx('Grup düzenleyicisini ayarla', 'Set group organizer')
     ));
   };
 
   const applyBundling=(checked:boolean)=>{
     engineBridge.dispatchCommand(new BulkEditCablesCommand(
       cables.map(c=>({cableId:c.id,changes:{extensions:{...c.extensions,studioBundle:checked}}})),
-      'Toggle group bundling'
+      tx('Grup demetlemeyi değiştir', 'Toggle group bundling')
     ));
   };
 
   return <section className="route-controls" data-testid="group-route-controls">
-    <label>Side duct
-      <select aria-label="Group side duct" value={ductValue} onChange={e=>applyDuct(e.target.value)}>
-        {ductValue==='mixed' && <option value="mixed">Mixed</option>}
-        <option value="auto">Automatic</option>
-        <option value="left">Left</option>
-        <option value="right">Right</option>
+    <label>{t('Yan kanal', 'Side duct')}
+      <select aria-label={t('Grup yan kanalı', 'Group side duct')} value={ductValue} onChange={e=>applyDuct(e.target.value)}>
+        {ductValue==='mixed' && <option value="mixed">{t('Karışık', 'Mixed')}</option>}
+        <option value="auto">{t('Otomatik', 'Automatic')}</option>
+        <option value="left">{t('Sol', 'Left')}</option>
+        <option value="right">{t('Sağ', 'Right')}</option>
       </select>
     </label>
-    {!!guides.length && <label>Organizer
-      <select aria-label="Group organizer" value={orgValue} onChange={e=>applyOrganizer(e.target.value)}>
-        {orgValue==='mixed' && <option value="mixed">Mixed</option>}
-        <option value="">Automatic</option>
+    {!!guides.length && <label>{t('Düzenleyici', 'Organizer')}
+      <select aria-label={t('Grup düzenleyicisi', 'Group organizer')} value={orgValue} onChange={e=>applyOrganizer(e.target.value)}>
+        {orgValue==='mixed' && <option value="mixed">{t('Karışık', 'Mixed')}</option>}
+        <option value="">{t('Otomatik', 'Automatic')}</option>
         {guides.map(d=><option key={d.instanceId} value={d.instanceId}>U{d.startU} · {d.customLabel || catalogRegistry.get(d.catalogId)?.name}</option>)}
       </select>
     </label>}
     <label>
-      <input type="checkbox" checked={allBundled} onChange={e=>applyBundling(e.target.checked)}/> Bundle parallel runs
+      <input type="checkbox" checked={allBundled} onChange={e=>applyBundling(e.target.checked)}/> {t('Paralel hatları demetle', 'Bundle parallel runs')}
     </label>
     {!!summary.length && <div className="length-chips">
       {summary.map(s=><span key={s.meters}>{s.count} × {s.meters} m</span>)}
     </div>}
     {!!recommended.length && <button type="button" disabled={!lengthEdits.length}
-      onClick={()=>engineBridge.dispatchCommand(new BulkEditCablesCommand(lengthEdits,'Apply standard lengths'))}>
-      {lengthEdits.length ? `Apply standard lengths (${lengthEdits.length})` : 'Standard lengths applied'}
+      onClick={()=>engineBridge.dispatchCommand(new BulkEditCablesCommand(lengthEdits,tx('Standart uzunlukları uygula', 'Apply standard lengths')))}>
+      {lengthEdits.length ? `${t('Standart uzunlukları uygula', 'Apply standard lengths')} (${lengthEdits.length})` : t('Standart uzunluklar uygulandı', 'Standard lengths applied')}
     </button>}
-    <small>In Cabling, drag any selected cable onto a side duct or organizer to reroute the group.</small>
+    <small>{t('Kablolama modunda, grubu yeniden yönlendirmek için seçili kablolardan birini yan kanala veya düzenleyiciye sürükleyin.', 'In Cabling, drag any selected cable onto a side duct or organizer to reroute the group.')}</small>
   </section>;
 }

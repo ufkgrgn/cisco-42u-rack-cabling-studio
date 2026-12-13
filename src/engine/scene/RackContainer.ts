@@ -250,6 +250,18 @@ export class RackContainer extends Container {
     // Bottom Plinth
     g.rect(0, this.rackHeight - 32, this.rackWidth, 32).fill({ color: 0x161f2f });
 
+    // Recessed left/right vertical cable channel troughs (leaves U1..U42 labels at x=1..19 untouched)
+    const railH = this.totalU * 32;
+    g.rect(20, 32, 32, railH);
+    g.rect(582, 32, 32, railH);
+    g.fill({ color: 0x070a10 });
+    g.rect(20, 32, 1, railH);
+    g.rect(613, 32, 1, railH);
+    g.fill({ color: 0x1e293b, alpha: 0.65 });
+    g.rect(50, 32, 3, railH);
+    g.rect(581, 32, 3, railH);
+    g.fill({ color: 0x020408, alpha: 0.8 });
+
     // Header Title
     const titleText = `${name.toUpperCase()} (${this.totalU}U EIA-310-D) [${this.activeFace.toUpperCase()}]`;
     if (!this._headerTitle) {

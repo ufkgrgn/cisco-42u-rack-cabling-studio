@@ -21,6 +21,8 @@ import type { CableViewMode } from '../../engine/cabling/types';
 import type { EngineStatus, SupportedRendererType } from '../../engine/canvas/types';
 import type { CableEndpoint } from '../../core/types';
 import { useSelectionStore } from '../../core/state/selectionStore';
+import {useToolHints} from './useToolHints';
+import { useI18n } from '../i18n';
 
 interface ValidationToastState {
   id: number;
@@ -28,6 +30,7 @@ interface ValidationToastState {
 }
 
 export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysis' | 'cabling'; metrics?: boolean }> = ({ readOnly = false, mode = 'layout', metrics = false }) => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const host=containerRef.current;
@@ -50,6 +53,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PixiCanvas | null>(null);
 
+  useToolHints(containerRef);
   const [status, setStatus] = useState<EngineStatus>('initializing');
   const [rendererType, setRendererType] = useState<SupportedRendererType>('webgl');
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -293,11 +297,9 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       />
 
       {!readOnly && status === 'ready' && engineRef.current && !pendingEndpoint && (
-        <CanvasTools key={projectId} engine={engineRef.current} />
+        <CanvasTools key={'tools:'+projectId} engine={engineRef.current} />
       )}
 
-      {!readOnly && status==='ready' && engineRef.current && containerRef.current &&
-        <WorkspaceNavigation key={projectId} engine={engineRef.current} host={containerRef.current}/>}
       {/* Initializing Spinner Overlay */}
       {status === 'initializing' && (
         <div
@@ -306,7 +308,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         >
           <div className="flex flex-col items-center gap-2" style={{ color: 'var(--text-muted)' }}>
             <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--accent)' }} />
-            <span className="text-xs font-mono">Initializing GPU Viewport...</span>
+            <span className="text-xs font-mono">{t('GPU Görünümü Başlatılıyor...', 'Initializing GPU Viewport...')}</span>
           </div>
         </div>
       )}
@@ -326,7 +328,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           >
             <AlertCircle className="w-8 h-8 mx-auto mb-2" style={{ color: 'var(--status-danger)' }} />
             <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Renderer Initialization Failed
+              {t('Görüntü Motoru Başlatılamadı', 'Renderer Initialization Failed')}
             </h3>
             <p className="text-xs mt-2 mb-4 leading-relaxed font-mono" style={{ color: 'var(--text-muted)' }}>
               {errorMessage}
@@ -340,7 +342,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
                 color: 'var(--text-on-accent)',
               }}
             >
-              Reload Studio
+              {t('Stüdyoyu Yenile', 'Reload Studio')}
             </button>
           </div>
         </div>
@@ -360,12 +362,12 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         >
           <Cable className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <span className="truncate">
-            Connecting from <b className="font-mono">{pendingLabel}</b> — click or drop on a free port · Esc to cancel
+            {t('Bağlantı kaynağı:', 'Connecting from')} <b className="font-mono">{pendingLabel}</b> — {t('boş bir porta tıklayın veya bırakın · İptal için Esc', 'click or drop on a free port · Esc to cancel')}
           </span>
           <button
             type="button"
             onClick={handleCancelPending}
-            aria-label="Cancel cable connection"
+            aria-label={t('Kablo bağlantısını iptal et', 'Cancel cable connection')}
             className="px-2 py-1 rounded border text-[11px] font-medium cursor-pointer shrink-0"
             style={{
               backgroundColor: 'var(--bg-elevated)',
@@ -373,7 +375,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
               color: 'var(--text-primary)',
             }}
           >
-            Cancel
+            {t('İptal', 'Cancel')}
           </button>
         </div>
       )}
@@ -394,7 +396,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           <span className="font-medium">{validationToast.reason}</span>
           <button
             type="button"
-            aria-label="Dismiss validation error"
+            aria-label={t('Doğrulama hatasını kapat', 'Dismiss validation error')}
             onClick={() => setValidationToast(null)}
             className="p-0.5 rounded hover:opacity-80 cursor-pointer shrink-0"
           >
@@ -405,27 +407,37 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
 
       {/* Floating Touch Controls HUD (44x44px touch targets for tablets) */}
       {status === 'ready' && (
+        <div className="studio-dock">
         <div className="zoom-dock">
-          <button title="Zoom Out" aria-label="Zoom Out" onClick={() => zoom(.8)}><Minus /></button>
-          <button title="Reset Zoom (100%)" aria-label="Reset Zoom" onClick={() => zoom(1)}><span ref={zoomBadgeRef}>100%</span></button>
-          <button title="Zoom In" aria-label="Zoom In" onClick={() => zoom(1.25)}><Plus /></button>
-          <button title="Fit to Screen" aria-label="Fit to Screen" onClick={() => engineBridge.emit('camera:fit-all', undefined)}><Maximize2 />Fit</button>
-          <button title="Focus selected device or active rack" aria-label="Focus selected device or active rack" onClick={() => engineRef.current?.focusActiveRack()}><Focus />Focus</button>
+          <button data-hint={t('Uzaklaştır', 'Zoom Out')} aria-label={t('Uzaklaştır', 'Zoom Out')} onClick={() => zoom(.8)}><Minus /></button>
+          <button data-hint={t('Yakınlaştırmayı Sıfırla (%100)', 'Reset Zoom (100%)')} aria-label={t('Yakınlaştırmayı Sıfırla', 'Reset Zoom')} onClick={() => zoom(1)}><span ref={zoomBadgeRef}>100%</span></button>
+          <button data-hint={t('Yakınlaştır', 'Zoom In')} aria-label={t('Yakınlaştır', 'Zoom In')} onClick={() => zoom(1.25)}><Plus /></button>
+          <button aria-keyshortcuts="F" data-hint={t('Ekrana Sığdır', 'Fit to Screen')} aria-label={t('Ekrana Sığdır', 'Fit to Screen')} onClick={() => engineBridge.emit('camera:fit-all', undefined)}><Maximize2 /><span>{t('Sığdır', 'Fit')}</span></button>
+          <button data-hint={t('Seçili cihaz veya aktif kabine odaklan', 'Focus selected device or active rack')} aria-label={t('Seçili cihaz veya aktif kabine odaklan', 'Focus selected device or active rack')} onClick={() => engineRef.current?.focusActiveRack()}><Focus /><span>{t('Odaklan', 'Focus')}</span></button>
+        </div>
+      {!readOnly && status==='ready' && engineRef.current && containerRef.current &&
+        <WorkspaceNavigation key={'navigation:'+projectId} engine={engineRef.current} host={containerRef.current}/>}
+      {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
+        <span>{t('Kablo opaklığı', 'Cable opacity')}</span>
+        <input type="range" aria-label={t('Kablo opaklığı', 'Cable opacity')} min={5} max={100} value={opacity}
+          onChange={event => setOpacity(Number(event.target.value))} />
+        {opacity}%
+      </label>}
         </div>
       )}
       {mode === 'analysis' && <div className="power-legend" style={{pointerEvents:'auto'}}>
-        <select aria-label="Analysis map" value={analysisLayer} onChange={e=>useSelectionStore.setState({analysisLayer:e.target.value as typeof analysisLayer})}>
-          <option value="power">Device power · W/U</option><option value="vlan">Port VLANs</option><option value="poe">PoE budget</option>
+        <select aria-label={t('Analiz haritası', 'Analysis map')} value={analysisLayer} onChange={e=>useSelectionStore.setState({analysisLayer:e.target.value as typeof analysisLayer})}>
+          <option value="power">{t('Cihaz gücü · W/U', 'Device power · W/U')}</option><option value="vlan">{t('Port VLAN’ları', 'Port VLANs')}</option><option value="poe">{t('PoE bütçesi', 'PoE budget')}</option>
         </select>
-        {analysisLayer==='power'?<><i/>0 – 500+</>:analysisLayer==='poe'?'Green <80% · Amber ≥80% · Red >100%':'Configured ports'}
+        {analysisLayer==='power'?<><i/>0 – 500+</>:analysisLayer==='poe'?t('Yeşil <%80 · Sarı ≥%80 · Kırmızı >%100', 'Green <80% · Amber ≥80% · Red >100%'):t('Yapılandırılmış portlar', 'Configured ports')}
       </div>}
       {mode==='cabling' && !pendingEndpoint && status==='ready' && (
-        <div className="studio-segment cable-view-modes" role="group" aria-label="Cable view mode">
+        <div className="studio-segment cable-view-modes" role="group" aria-label={t('Kablo görünüm modu', 'Cable view mode')}>
           {([
-            ['realistic', 'Realistic'],
-            ['schematic','Schematic'],
-            ['bundled', 'Bundled'],
-            ['hidden', 'Hidden'],
+            ['realistic', t('Gerçekçi', 'Realistic')],
+            ['schematic', t('Şematik', 'Schematic')],
+            ['bundled', t('Demet', 'Bundled')],
+            ['hidden', t('Gizli', 'Hidden')],
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -446,16 +458,10 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           className="cable-mode-badge"
           onClick={() => setCableViewMode('realistic')}
         >
-          Cables: {cableViewMode} · Show realistic
+          {t('Kablolar:', 'Cables:')} {cableViewMode === 'schematic' ? t('Şematik', 'schematic') : cableViewMode === 'bundled' ? t('Demet', 'bundled') : t('Gizli', 'hidden')} · {t('Gerçekçiyi göster', 'Show realistic')}
         </button>
       )}
       {mode!=='analysis' && !readOnly && status==='ready' && <SmartPatch trigger={mode==='cabling' && !pendingEndpoint} engine={engineRef.current}/>}
-      {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
-        Cable opacity
-        <input type="range" aria-label="Cable opacity" min={5} max={100} value={opacity}
-          onChange={event => setOpacity(Number(event.target.value))} />
-        {opacity}%
-      </label>}
       {!readOnly && !pendingEndpoint && hoveredPort && mode !== 'analysis' && engineRef.current && containerRef.current && (
         <PortReadout ep={hoveredPort} engine={engineRef.current} host={containerRef.current} />
       )}

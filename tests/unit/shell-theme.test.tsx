@@ -5,6 +5,7 @@ import { useTheme, THEME_STORAGE_KEY } from '../../src/app/hooks/useTheme';
 import { useViewportTier } from '../../src/app/hooks/useViewportTier';
 import { CommandPalette } from '../../src/app/components/CommandPalette';
 import { NetBoxImportModal } from '../../src/app/components/NetBoxImportModal';
+import { useI18nStore } from '../../src/app/i18n';
 import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import { useHistoryStore } from '../../src/core/state/historyStore';
@@ -94,6 +95,7 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
 
   beforeEach(() => {
     ensureMemoryLocalStorage().clear();
+    useI18nStore.getState().setLocale('tr');
     document.documentElement.removeAttribute('data-theme');
     useProjectStore.getState().reset();
     useSelectionStore.getState().clearSelection();
@@ -314,29 +316,29 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
       expect(useProjectStore.getState().project.activeRackId).toBe('rack-1');
 
       // 3. Built-in commands: Add 42U Rack
-      fireEvent.change(input, { target: { value: 'Add 42U Rack' } });
+      fireEvent.change(input, { target: { value: '42U Kabin Ekle' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(useProjectStore.getState().project.racks.length).toBe(3);
       expect(useProjectStore.getState().project.racks[2]?.totalU).toBe(42);
 
       // 4. Built-in command: Fit All
-      fireEvent.change(input, { target: { value: 'Fit All' } });
+      fireEvent.change(input, { target: { value: 'Tümünü Sığdır' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(fitSpy).toHaveBeenCalledTimes(1);
 
       // 5. Built-in command: Toggle Front/Rear Face
-      fireEvent.change(input, { target: { value: 'Toggle Front/Rear Face' } });
+      fireEvent.change(input, { target: { value: 'Ön/Arka Yüz Değiştir' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(onSwitchFace).toHaveBeenCalledWith('rear');
       expect(faceSpy).toHaveBeenCalledWith(expect.objectContaining({ face: 'rear' }));
 
       // 6. Built-in command: Cycle Theme
-      fireEvent.change(input, { target: { value: 'Cycle Theme' } });
+      fireEvent.change(input, { target: { value: 'Tema Değiştir' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 
       // 7. Built-in command: Open NetBox Import
-      fireEvent.change(input, { target: { value: 'Open NetBox Import' } });
+      fireEvent.change(input, { target: { value: 'NetBox İçe Aktarmayı Aç' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(onOpenNetBoxImport).toHaveBeenCalledTimes(1);
 
@@ -353,11 +355,11 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
       });
       expect(useProjectStore.getState().getDeviceById('dev-undo-test')).toBeDefined();
 
-      fireEvent.change(input, { target: { value: 'Undo' } });
+      fireEvent.change(input, { target: { value: 'Geri Al' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(useProjectStore.getState().getDeviceById('dev-undo-test')).toBeUndefined();
 
-      fireEvent.change(input, { target: { value: 'Redo' } });
+      fireEvent.change(input, { target: { value: 'Yinele' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(useProjectStore.getState().getDeviceById('dev-undo-test')).toBeDefined();
 
@@ -374,7 +376,7 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
 
       render(<NetBoxImportModal isOpen={true} onClose={onClose} onImported={onImported} />);
 
-      const textarea = screen.getByLabelText('Paste NetBox devicetype-library YAML');
+      const textarea = screen.getByLabelText('NetBox devicetype-library YAML yapıştırın');
       fireEvent.change(textarea, { target: { value: VALID_CISCO_NETBOX_YAML } });
 
       expect(screen.getByTestId('netbox-preview-model').textContent).toContain('Cisco Catalyst 9300-48P');
@@ -384,7 +386,7 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
       expect(screen.getByTestId('netbox-preview-breakdown').textContent).toContain('1 × SFP+');
       expect(screen.getByTestId('netbox-preview-breakdown').textContent).toContain('1 × C14');
 
-      const importBtn = screen.getByRole('button', { name: /Import Device/i }) as HTMLButtonElement;
+      const importBtn = screen.getByRole('button', { name: /Cihazı İçe Aktar/i }) as HTMLButtonElement;
       expect(importBtn.disabled).toBe(false);
 
       fireEvent.click(importBtn);
@@ -401,21 +403,21 @@ describe('Phase 3 Wave 1: Shell, Theme, Viewport, CommandPalette & NetBoxImportM
     it('displays validation errors for invalid YAML and disables import button', () => {
       render(<NetBoxImportModal isOpen={true} onClose={vi.fn()} />);
 
-      const textarea = screen.getByLabelText('Paste NetBox devicetype-library YAML');
+      const textarea = screen.getByLabelText('NetBox devicetype-library YAML yapıştırın');
       fireEvent.change(textarea, { target: { value: 'u_height: 999\ninterfaces: []' } });
 
       const alertBox = screen.getByRole('alert');
-      expect(alertBox.textContent).toContain('Invalid NetBox YAML');
+      expect(alertBox.textContent).toContain('Geçersiz NetBox YAML');
       expect(alertBox.textContent).toContain('manufacturer');
 
-      const importBtn = screen.getByRole('button', { name: /Import Device/i }) as HTMLButtonElement;
+      const importBtn = screen.getByRole('button', { name: /Cihazı İçe Aktar/i }) as HTMLButtonElement;
       expect(importBtn.disabled).toBe(true);
     });
 
     it('loads YAML from uploaded .yaml file', async () => {
       render(<NetBoxImportModal isOpen={true} onClose={vi.fn()} />);
 
-      const fileInput = screen.getByLabelText('Upload NetBox YAML file');
+      const fileInput = screen.getByLabelText('NetBox YAML dosyası yükle');
       const yamlFile = new File([VALID_CISCO_NETBOX_YAML], 'c9300.yaml', { type: 'text/yaml' });
 
       fireEvent.change(fileInput, { target: { files: [yamlFile] } });

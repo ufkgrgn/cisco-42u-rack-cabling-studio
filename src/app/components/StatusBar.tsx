@@ -5,15 +5,25 @@ import { useProjectStore } from '../../core/state/projectStore';
 import { calculateRackPowerBudget } from '../../core/domain/powerBudget';
 import { getCatalogItem } from '../../core/catalog/catalogRegistry';
 import { useHistoryStore } from '../../core/state/historyStore';
+import { useI18n } from '../i18n';
 
-const saveLabels = {
-  opening: 'Opening local workspace',
-  saving: 'Saving changes locally',
-  saved: 'Saved on this device',
-  unavailable: 'Local storage unavailable',
+const saveLabelsByLocale = {
+  tr: {
+    opening: 'Yerel çalışma alanı açılıyor',
+    saving: 'Değişiklikler yerel kaydediliyor',
+    saved: 'Bu cihazda kaydedildi',
+    unavailable: 'Yerel depolama kullanılamıyor',
+  },
+  en: {
+    opening: 'Opening local workspace',
+    saving: 'Saving changes locally',
+    saved: 'Saved on this device',
+    unavailable: 'Local storage unavailable',
+  },
 };
 
 export const StatusBar: React.FC<{ persistenceStatus: PersistenceStatus }> = ({ persistenceStatus }) => {
+  const { locale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const rack = project.racks.find(r => r.id === project.activeRackId);
   const power = React.useMemo(() => rack && calculateRackPowerBudget(rack, id => getCatalogItem(id) ?? project.customCatalog[id]), [rack, project.customCatalog]);
@@ -38,7 +48,7 @@ export const StatusBar: React.FC<{ persistenceStatus: PersistenceStatus }> = ({ 
           style={{ color: persistenceStatus === 'saved' ? 'var(--status-ok)' : persistenceStatus === 'unavailable' ? 'var(--status-warn)' : 'var(--text-muted)' }}
         >
           <SaveIcon className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate" aria-live="polite">{saveLabels[persistenceStatus]}</span>
+          <span className="truncate" aria-live="polite">{saveLabelsByLocale[locale][persistenceStatus]}</span>
         </div>
 
         {lastAction && (
@@ -57,16 +67,16 @@ export const StatusBar: React.FC<{ persistenceStatus: PersistenceStatus }> = ({ 
 
       <div className="flex items-center gap-3 lg:gap-4 tabular-nums shrink-0">
         <span>
-          Racks: <b style={{ color: 'var(--text-primary)' }}>{project.racks.length}</b>
+          {t('Kabinler:', 'Racks:')} <b style={{ color: 'var(--text-primary)' }}>{project.racks.length}</b>
         </span>
         <span className="hidden sm:inline">
-          Mounted Devices: <b style={{ color: 'var(--text-primary)' }}>{totalDevices}</b>
+          {t('Takılı Cihazlar:', 'Mounted Devices:')} <b style={{ color: 'var(--text-primary)' }}>{totalDevices}</b>
         </span>
         <span>
-          Cables: <b style={{ color: 'var(--text-primary)' }}>{project.cables.length}</b>
+          {t('Kablolar:', 'Cables:')} <b style={{ color: 'var(--text-primary)' }}>{project.cables.length}</b>
         </span>
         <span className="hidden md:inline" style={{ color: 'var(--accent)' }}>
-          Active rack · {power?.totalWatts ?? 0} W
+          {t('Aktif kabin', 'Active rack')} · {power?.totalWatts ?? 0} W
         </span>
       </div>
     </footer>

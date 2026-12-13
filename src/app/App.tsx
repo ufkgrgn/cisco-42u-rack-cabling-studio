@@ -3,7 +3,9 @@ import { DesktopStudioShell } from './shells/DesktopStudioShell';
 import { FieldMobileShell } from './shells/FieldMobileShell';
 import { CommandPalette } from './components/CommandPalette';
 import { NetBoxImportModal } from './components/NetBoxImportModal';
+import {useApplyDensity} from './hooks/useDensity';
 import { useTheme } from './hooks/useTheme';
+import { tx, useI18n } from './i18n';
 import { useViewportTier } from './hooks/useViewportTier';
 import { setupKeyboardShortcuts } from '../core/state/historyStore';
 import { useProjectPersistence } from './hooks/useProjectPersistence';
@@ -31,7 +33,9 @@ function triggerDownload(filename: string, content: string): void {
 }
 
 export const App: React.FC = () => {
+  useApplyDensity();
   const { theme, cycleTheme } = useTheme();
+  const { t } = useI18n();
   const tier = useViewportTier();
   const tabKey=useTabs(s=>s.active);
   const persistenceStatus = useProjectPersistence();
@@ -91,16 +95,16 @@ export const App: React.FC = () => {
         const res = await importProjectFromJson(content);
         if (res.success && res.project) {
           openProjectTab(res.project);
-          showNotice('info', `Imported ${res.project.name}`);
+          showNotice('info', `${tx('İçe aktarıldı', 'Imported')}: ${res.project.name}`);
         } else {
           const msg =
             res.errors?.map((err) => `${err.path}: ${err.message}`).join('; ') ||
-            'Unknown import error';
-          showNotice('error', `Import rejected: ${msg}`);
+            tx('Bilinmeyen içe aktarma hatası', 'Unknown import error');
+          showNotice('error', `${tx('İçe aktarma reddedildi', 'Import rejected')}: ${msg}`);
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        showNotice('error', `Import failed: ${msg}`);
+        showNotice('error', `${tx('İçe aktarma başarısız', 'Import failed')}: ${msg}`);
       }
     },
     [showNotice]
@@ -121,7 +125,7 @@ export const App: React.FC = () => {
       if (!file) return;
       event.preventDefault();
       if (file.name.toLowerCase().endsWith('.json')) void importProjectFile(file);
-      else showNotice('error', 'Select a Rack Studio JSON project.');
+      else showNotice('error', tx('Bir Rack Studio JSON projesi seçin.', 'Select a Rack Studio JSON project.'));
     };
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
@@ -137,10 +141,10 @@ export const App: React.FC = () => {
       const json = await exportProjectToJson(currentProject);
       const slug = currentProject.name.toLowerCase().replace(/\s+/g, '-');
       triggerDownload(`${slug}-v3-${Date.now()}.json`, json);
-      showNotice('info', 'Exported V3 JSON');
+      showNotice('info', tx('V3 JSON dışa aktarıldı', 'Exported V3 JSON'));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      showNotice('error', `Export V3 failed: ${msg}`);
+      showNotice('error', `${tx('V3 dışa aktarma başarısız', 'Export V3 failed')}: ${msg}`);
     }
   }, [showNotice]);
 
@@ -150,10 +154,10 @@ export const App: React.FC = () => {
       const json = exportProjectToLegacyV1Json(currentProject);
       const slug = currentProject.name.toLowerCase().replace(/\s+/g, '-');
       triggerDownload(`${slug}-legacy-v1-${Date.now()}.json`, json);
-      showNotice('info', 'Exported Legacy V1 JSON');
+      showNotice('info', tx('Eski V1 JSON dışa aktarıldı', 'Exported Legacy V1 JSON'));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      showNotice('error', `Export Legacy V1 failed: ${msg}`);
+      showNotice('error', `${tx('V1 dışa aktarma başarısız', 'Export Legacy V1 failed')}: ${msg}`);
     }
   }, [showNotice]);
 
@@ -163,7 +167,7 @@ export const App: React.FC = () => {
         <Suspense
           fallback={
             <div className="flex-1 flex items-center justify-center text-xs text-gray-400">
-              Önizleme yükleniyor...
+              {t('Önizleme yükleniyor...', 'Loading preview...')}
             </div>
           }
         >
@@ -205,7 +209,7 @@ export const App: React.FC = () => {
         accept=".json,application/json"
         onChange={handleImportFileChange}
         data-testid="shared-project-import-input"
-        aria-label="Import Project JSON File"
+        aria-label={t('Proje JSON Dosyasını İçe Aktar', 'Import Project JSON File')}
         className="hidden"
       />
 
@@ -224,7 +228,7 @@ export const App: React.FC = () => {
         isOpen={isNetBoxModalOpen}
         onClose={() => setIsNetBoxModalOpen(false)}
         onImported={(deviceId) => {
-          showNotice('info', `Imported NetBox device: ${deviceId}`);
+          showNotice('info', `${tx('NetBox cihazı içe aktarıldı', 'Imported NetBox device')}: ${deviceId}`);
         }}
       />
 

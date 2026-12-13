@@ -7,6 +7,7 @@ import {ViewHistory,type View} from '../../engine/camera/ViewHistory';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
 import {useProjectStore} from '../../core/state/projectStore';
 import {useSelectionStore} from '../../core/state/selectionStore';
+import {useI18n} from '../i18n';
 
 function center(engine:PixiCanvas,x:number,y:number) {
   const camera=engine.camera;
@@ -17,6 +18,7 @@ function center(engine:PixiCanvas,x:number,y:number) {
 }
 
 function RackMap({engine}:{engine:PixiCanvas}) {
+  const { t } = useI18n();
   const racks=useProjectStore(s=>s.project.racks);
   const indicator=useRef<SVGRectElement>(null);
   const active=useSelectionStore(s=>s.activeRackId);
@@ -48,7 +50,7 @@ function RackMap({engine}:{engine:PixiCanvas}) {
     center(engine,Math.min(left+width,Math.max(left,p.x)),Math.min(top+height,Math.max(top,p.y)));
   }
   return <svg className="rack-map" viewBox={[left,top,width,height].join(' ')}
-    aria-label="Rack map" onPointerDown={e=>{
+    aria-label={t('Kabin haritası', 'Rack map')} onPointerDown={e=>{
       if (e.button!==0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       jump(e);
@@ -62,6 +64,7 @@ function RackMap({engine}:{engine:PixiCanvas}) {
 }
 
 export function WorkspaceNavigation({engine,host}:{engine:PixiCanvas;host:HTMLElement}) {
+  const { t } = useI18n();
   const [zen,setZen]=useState(false);
   const [map,setMap]=useState(false);
   const [history]=useState(()=>new ViewHistory());
@@ -114,13 +117,13 @@ export function WorkspaceNavigation({engine,host}:{engine:PixiCanvas;host:HTMLEl
     center(engine,view.x,view.y);
     refresh(n=>n+1);
   }
-  return <div className="workspace-nav" role="group" aria-label="Workspace navigation">
+  return <div className="workspace-nav" role="group" aria-label={t('Çalışma alanı gezintisi', 'Workspace navigation')}>
     <MeasureTool engine={engine} host={host} disabled={!!pending}/>
     <WorkspaceControls engine={engine} restore={restore}/>
     {map && <RackMap engine={engine}/>}
-    <button disabled={!history.back || !!pending} onClick={()=>travel(-1)} aria-label="Previous view" title="Previous view"><ChevronLeft/></button>
-    <button disabled={!history.forward || !!pending} onClick={()=>travel(1)} aria-label="Next view" title="Next view"><ChevronRight/></button>
-    <button aria-pressed={map} onClick={()=>setMap(!map)} aria-label="Mini map" title="Mini map"><Map/></button>
-    <button aria-pressed={zen} onClick={()=>setZen(!zen)} aria-label="Zen mode" title="Zen mode (Z)">{zen?<Shrink/>:<Expand/>}</button>
+    <button disabled={!history.back || !!pending} onClick={()=>travel(-1)} aria-label={t('Önceki görünüm', 'Previous view')} data-hint={t('Önceki görünüm', 'Previous view')}><ChevronLeft/></button>
+    <button disabled={!history.forward || !!pending} onClick={()=>travel(1)} aria-label={t('Sonraki görünüm', 'Next view')} data-hint={t('Sonraki görünüm', 'Next view')}><ChevronRight/></button>
+    <button aria-pressed={map} onClick={()=>setMap(!map)} aria-label={t('Mini harita', 'Mini map')} data-hint={t('Mini harita', 'Mini map')}><Map/></button>
+    <button aria-keyshortcuts="Z" aria-pressed={zen} onClick={()=>setZen(!zen)} aria-label={t('Zen modu', 'Zen mode')} data-hint={zen?t('Panelleri geri getir','Restore panels'):t('Kabin ve temel araçlarla çalış','Work with the rack and essential tools')}>{zen?<Shrink/>:<Expand/>}</button>
   </div>;
 }

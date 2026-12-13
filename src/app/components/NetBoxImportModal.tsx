@@ -11,6 +11,7 @@ import {
 import { importNetBoxYaml } from '../../core/catalog/catalogRegistry';
 import { useProjectStore } from '../../core/state/projectStore';
 import type { PortDefinition } from '../../core/types';
+import { tx, useI18n } from '../i18n';
 
 export interface NetBoxImportModalProps {
   isOpen: boolean;
@@ -60,6 +61,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
   onClose,
   onImported,
 }) => {
+  const { t } = useI18n();
   const [yamlText, setYamlText] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
 
@@ -99,7 +101,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
           setYamlText(text);
         })
         .catch(() => {
-          setFileError('Failed to read selected YAML file.');
+          setFileError(tx('Seçilen YAML dosyası okunamadı.', 'Failed to read selected YAML file.'));
         });
     } else {
       const reader = new FileReader();
@@ -107,7 +109,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
         setYamlText(typeof reader.result === 'string' ? reader.result : '');
       };
       reader.onerror = () => {
-        setFileError('Failed to read selected YAML file.');
+        setFileError(tx('Seçilen YAML dosyası okunamadı.', 'Failed to read selected YAML file.'));
       };
       reader.readAsText(file);
     }
@@ -152,7 +154,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Import NetBox Device Type"
+        aria-label={t('NetBox Cihaz Tipi İçe Aktar', 'Import NetBox Device Type')}
         className="w-full max-w-2xl rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         style={{
           backgroundColor: 'var(--bg-surface)',
@@ -167,12 +169,12 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <FileCode2 className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-sm font-semibold">Import NetBox Device-Type YAML</h2>
+            <h2 className="text-sm font-semibold">{t('NetBox Device-Type YAML İçe Aktar', 'Import NetBox Device-Type YAML')}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close NetBox import modal"
+            aria-label={t('NetBox içe aktarma penceresini kapat', 'Close NetBox import modal')}
             className="p-1 rounded hover:opacity-80 cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
           >
@@ -193,12 +195,12 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
               }}
             >
               <FileUp className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span>Upload .yml / .yaml</span>
+              <span>{t('.yml / .yaml Yükle', 'Upload .yml / .yaml')}</span>
               <input
                 type="file"
                 accept=".yml,.yaml,text/yaml,application/x-yaml"
                 onChange={handleFileUpload}
-                aria-label="Upload NetBox YAML file"
+                aria-label={t('NetBox YAML dosyası yükle', 'Upload NetBox YAML file')}
                 className="hidden"
               />
             </label>
@@ -217,7 +219,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                   color: 'var(--text-muted)',
                 }}
               >
-                Load Sample
+                {t('Örnek Yükle', 'Load Sample')}
               </button>
               {yamlText && (
                 <button
@@ -233,7 +235,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                     color: 'var(--text-muted)',
                   }}
                 >
-                  Clear
+                  {t('Temizle', 'Clear')}
                 </button>
               )}
             </div>
@@ -246,7 +248,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
               className="block text-xs font-medium mb-1.5"
               style={{ color: 'var(--text-muted)' }}
             >
-              Paste NetBox devicetype-library YAML
+              {t('NetBox devicetype-library YAML yapıştırın', 'Paste NetBox devicetype-library YAML')}
             </label>
             <textarea
               id="netbox-yaml-textarea"
@@ -295,7 +297,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
             >
               <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--status-danger)' }}>
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>Invalid NetBox YAML</span>
+                <span>{t('Geçersiz NetBox YAML', 'Invalid NetBox YAML')}</span>
               </div>
               <ul className="list-disc pl-5 space-y-0.5">
                 {importResult.errors.map((err, index) => (
@@ -337,7 +339,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-primary)' }}>
                   <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                    U Height
+                    {t('U Yüksekliği', 'U Height')}
                   </div>
                   <div className="font-semibold" data-testid="netbox-preview-u">
                     {device.u}U
@@ -345,7 +347,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                 </div>
                 <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-primary)' }}>
                   <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                    Category
+                    {t('Kategori', 'Category')}
                   </div>
                   <div className="font-semibold capitalize" data-testid="netbox-preview-category">
                     {device.category}
@@ -353,7 +355,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                 </div>
                 <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-primary)' }}>
                   <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                    Front / Rear Ports
+                    {t('Ön / Arka Port', 'Front / Rear Ports')}
                   </div>
                   <div className="font-semibold" data-testid="netbox-preview-ports-total">
                     {totalFront} / {totalRear}
@@ -361,7 +363,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                 </div>
                 <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-primary)' }}>
                   <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                    Power / Depth
+                    {t('Güç / Derinlik', 'Power / Depth')}
                   </div>
                   <div className="font-semibold">
                     {device.powerWatts ?? 0}W • {device.depthMm ?? 400}mm
@@ -372,11 +374,11 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
               {/* Port Breakdown */}
               <div>
                 <div className="text-[11px] font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-                  Port Breakdown ({totalFront + totalRear} total)
+                  {t('Port Dağılımı', 'Port Breakdown')} ({t(`toplam ${totalFront + totalRear}`, `${totalFront + totalRear} total`)})
                 </div>
                 {portBreakdown.length === 0 ? (
                   <div className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
-                    No physical ports defined
+                    {t('Fiziksel port tanımlanmadı', 'No physical ports defined')}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5" data-testid="netbox-preview-breakdown">
@@ -408,7 +410,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
                 >
                   <div className="flex items-center gap-1 font-medium">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Warnings ({importResult.warnings.length})</span>
+                    <span>{t('Uyarılar', 'Warnings')} ({importResult.warnings.length})</span>
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     {importResult.warnings.map((w, idx) => (
@@ -439,7 +441,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
               color: 'var(--text-primary)',
             }}
           >
-            Cancel
+            {t('İptal', 'Cancel')}
           </button>
           <button
             type="button"
@@ -452,7 +454,7 @@ export const NetBoxImportModal: React.FC<NetBoxImportModalProps> = ({
             }}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Import Device</span>
+            <span>{t('Cihazı İçe Aktar', 'Import Device')}</span>
           </button>
         </div>
       </div>

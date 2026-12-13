@@ -7,6 +7,7 @@ import { VirtualizedCatalogList } from './VirtualizedCatalogList';
 import { CustomDeviceWizard } from '../wizard/CustomDeviceWizard';
 import { importCustomDeviceAuto } from '../../../core/catalog/customDeviceIO';
 import { Search, Plus, Upload, X } from 'lucide-react';
+import { tx, useI18n } from '../../i18n';
 
 interface CatalogBrowserProps {
   onQuickMount: (catalogId: string, u: number) => void;
@@ -15,6 +16,7 @@ interface CatalogBrowserProps {
 const FAVORITES_STORAGE_KEY = 'rackstudio.favorites';
 
 export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) => {
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<string>('all');
   const [manufacturer, setManufacturer] = useState<string>('all');
@@ -99,10 +101,16 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
       const result = importCustomDeviceAuto(content);
       if (result.success && result.devices.length > 0) {
         importCustomDevices(result.devices as any);
-        alert(`${result.devices.length} adet özel donanım başarıyla içe aktarıldı.`);
+        alert(tx(
+          `${result.devices.length} adet özel donanım başarıyla içe aktarıldı.`,
+          `Successfully imported ${result.devices.length} custom device(s).`
+        ));
       } else {
         const msg = (result.errors || []).map((err) => `${err.path}: ${err.message}`).join('\n');
-        alert(`İçe aktarma hatası:\n${msg || 'Dosya biçimi geçersiz.'}`);
+        alert(tx(
+          `İçe aktarma hatası:\n${msg || 'Dosya biçimi geçersiz.'}`,
+          `Import error:\n${msg || 'Invalid file format.'}`
+        ));
       }
     };
     reader.readAsText(file);
@@ -113,11 +121,12 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
     <div className="flex-1 flex flex-col p-3 overflow-hidden select-none">
       {/* Top Action Bar: Search + Custom Device + Import */}
       <div className="flex items-center gap-1.5 mb-2">
-        <div className="relative flex-1">
+        <div className="rail-search relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
           <input
             type="text"
-            placeholder="Donanım ara (Cisco, 48 port, PoE...)"
+            aria-label={t('Donanım ara','Search hardware')}
+            placeholder={t('Donanım ara (Cisco, 48 port, PoE...)', 'Search hardware (Cisco, 48 port, PoE...)')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-8 pr-7 py-1.5 text-xs bg-[var(--bg-elevated)] border border-[var(--border-color)] rounded text-[var(--text-primary)] placeholder-gray-400 focus:outline-none focus:border-sky-500"
@@ -125,7 +134,8 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
           {searchQuery && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              aria-label={t('Donanım aramasını temizle','Clear hardware search')}
+              onClick={e=>{e.currentTarget.parentElement?.querySelector('input')?.focus();setSearchQuery('');}}
               className="absolute right-2 top-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="w-3.5 h-3.5" />
@@ -137,18 +147,18 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
         <button
           type="button"
           onClick={() => setIsWizardOpen(true)}
-          title="Yeni Özel Donanım Sihirbazını Başlat"
+          title={t('Yeni Özel Donanım Sihirbazını Başlat', 'Start New Custom Device Wizard')}
           className="px-2.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-[var(--text-primary)] text-xs font-semibold flex items-center gap-1 shadow-sm transition whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Özel</span>
+          <span>{t('Özel', 'Custom')}</span>
         </button>
 
         {/* Import File Button */}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          title="JSON veya YAML Donanım Dosyası İçe Aktar"
+          title={t('JSON veya YAML Donanım Dosyası İçe Aktar', 'Import JSON or YAML Hardware File')}
           className="p-1.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-color)] transition"
         >
           <Upload className="w-3.5 h-3.5" />
@@ -181,10 +191,10 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({ onQuickMount }) 
       {/* Result Count Status */}
       <div className="flex items-center justify-between text-xs text-[var(--text-muted)] py-1.5 px-0.5 border-b border-[var(--border-color)]">
         <span className="catalog-count">
-          {filteredItems.length} / {totalCatalogCount} donanım
+          {filteredItems.length} / {totalCatalogCount} {t('donanım', 'devices')}
         </span>
         {hasActiveFilters && (
-          <span className="text-xs text-sky-400 font-mono">Filtrelendi</span>
+          <span className="text-xs text-sky-400 font-mono">{t('Filtrelendi', 'Filtered')}</span>
         )}
       </div>
 

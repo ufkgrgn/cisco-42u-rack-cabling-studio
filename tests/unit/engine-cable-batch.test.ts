@@ -1,5 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Graphics, Text } from 'pixi.js';
+import { lampOffset, socketHeight } from '../../src/engine/scene/FaceplateArtwork';
+import { drawBundle } from '../../src/engine/scene/BundleArtwork';
+import { drawCableJackets, drawCablePlugs } from '../../src/engine/scene/CableFinish';
+import { paintOrganizer } from '../../src/engine/scene/OrganizerArtwork';
 import {
   clearPortAtlasCache,
   createPortGlyph,
@@ -94,6 +98,20 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
 
   afterEach(() => {
     clearPortAtlasCache();
+  });
+
+  it('aligns the active lamp with the left lens on both RJ45 rows',()=>{
+    for(const pitch of [18.29,10.85,8]) {
+      const width=rj45Width(pitch);
+      const h=socketHeight(width,12);
+      expect(socketHeight(width,20)).toBe(h);
+      const upper=lampOffset(width,h,false);
+      const lower=lampOffset(width,h,true);
+      expect(upper.lampX).toBeCloseTo(-width/2+.65+.16+1.82/2);
+      expect(lower.lampX).toBe(upper.lampX);
+      expect(upper.lampY).toBeCloseTo(-h/2+.62+.13+1.05/2);
+      expect(lower.lampY).toBeCloseTo(h/2-1.95+.13+1.05/2);
+    }
   });
 
   it('keeps RJ45 sockets at the same width across Catalyst 24/48 port pitches', () => {
@@ -733,6 +751,188 @@ describe('Phase 2 Wave 1: PortAtlas, CableBatchRenderer, Lazy-LOD DeviceContaine
       expect(badgeText).toContain('PDU 34%');
 
       rack.destroy({ children: true });
+    });
+  });
+
+  describe('OrganizerArtwork & BundleArtwork', () => {
+    it('batches drawBundle Velcro straps without per-strap fill explosion and skips degenerate spans', () => {
+      const g = new Graphics();
+      const fillSpy = vi.spyOn(g, 'fill');
+
+      // Long vertical shared run spanning multiple strap intervals
+      drawBundle(g, {
+        rack: 'rack-1',
+        vertical: true,
+        axis: 28,
+        start: 20,
+        end: 260,
+        width: 14,
+        ids: ['c1', 'c2', 'c3'],
+        colors: [0x2563eb, 0x10b981, 0xf59e0b],
+      });
+      expect(fillSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(fillSpy.mock.calls.length).toBeLessThanOrEqual(8);
+
+      // Short horizontal run (< 42px) renders single strap in batched fills
+      fillSpy.mockClear();
+      drawBundle(g, {
+        rack: 'rack-1',
+        vertical: false,
+        axis: 120,
+        start: 100,
+        end: 132,
+        width: 10,
+        ids: ['c1', 'c2'],
+        colors: [0x2563eb, 0x10b981],
+      });
+      expect(fillSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(fillSpy.mock.calls.length).toBeLessThanOrEqual(8);
+
+      // Degenerate run (end - start <= 4) returns early without filling
+      fillSpy.mockClear();
+      drawBundle(g, {
+        rack: 'rack-1',
+        vertical: true,
+        axis: 28,
+        start: 50,
+        end: 52,
+        width: 10,
+        ids: ['c1', 'c2'],
+        colors: [0x2563eb, 0x10b981],
+      });
+      expect(fillSpy).not.toHaveBeenCalled();
+
+      g.destroy();
+    });
+
+    it('renders paintOrganizer across all 6 organizer kinds for front and backplate layers cleanly', () => {
+      const kinds = [
+        { id: 'org-finger', name: 'Horizontal Finger Duct 1U', modelTag: 'finger' },
+        { id: 'org-duct', name: 'Slotted Duct 1U', modelTag: 'duct' },
+        { id: 'org-dring', name: 'D-Ring Manager 1U', modelTag: 'd-ring' },
+        { id: 'org-metal', name: 'Metal Ring Manager 1U', modelTag: 'ring' },
+        { id: 'org-brush', name: 'Brush Panel 1U', modelTag: 'brush' },
+        { id: 'org-pass', name: 'Pass-Through Panel 1U', modelTag: 'pass' },
+      ];
+
+      for (const spec of kinds) {
+        const item: DeviceCatalogItem = {
+          id: spec.id,
+          name: spec.name,
+          modelTag: spec.modelTag,
+          category: 'organizer',
+          u: 1,
+          manufacturer: 'Cisco',
+          ports: [],
+        };
+
+        for (const front of [false, true]) {
+          let drawOps = 0;
+          const mockCtx = {
+            fillStyle: '',
+            fillRect: vi.fn(() => { drawOps += 1; }),
+            beginPath: vi.fn(),
+            roundRect: vi.fn(),
+            fill: vi.fn(() => { drawOps += 1; }),
+            createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+          } as unknown as CanvasRenderingContext2D;
+
+          paintOrganizer(mockCtx, item, front);
+          if ((spec.modelTag === 'brush' || spec.modelTag === 'pass') && front) {
+            expect(drawOps).toBe(0);
+          } else {
+            expect(drawOps).toBeGreaterThan(0);
+          }
+        }
+      }
+    });
+  });
+
+  describe('CableFinish RJ45 Plugs & Jackets', () => {
+    it('batches drawCableJackets in exactly 5 strokes regardless of cable count', () => {
+      const g = new Graphics();
+      const strokeSpy = vi.spyOn(g, 'stroke');
+
+      const single = packTestCables([
+        { id: 'c1', rackId: 'rack-1', color: 0x0ea5e9, points: [[100, 100], [100, 140], [220, 140]] },
+      ]);
+      drawCableJackets(g, single, [0], 0x0ea5e9, 2.0);
+      expect(strokeSpy).toHaveBeenCalledTimes(5);
+
+      strokeSpy.mockClear();
+      const batch = packTestCables(
+        Array.from({ length: 8 }, (_, idx) => ({
+          id: `c-${idx}`,
+          rackId: 'rack-1',
+          color: 0x0ea5e9,
+          points: [[100 + idx * 12, 100], [100 + idx * 12, 140], [240, 140]],
+        }))
+      );
+      drawCableJackets(g, batch, [0, 1, 2, 3, 4, 5, 6, 7], 0x0ea5e9, 2.0);
+      expect(strokeSpy).toHaveBeenCalledTimes(5);
+
+      g.destroy();
+    });
+
+    it('batches drawCablePlugs for multi-cable RJ45 with active LEDs and SFP runs, and handles continuations/zero-length segments', () => {
+      const g = new Graphics();
+      const fillSpy = vi.spyOn(g, 'fill');
+
+      // 8 RJ45 copper cables with active port LEDs
+      const copperData: CableRenderBatchData = {
+        ...packTestCables(
+          Array.from({ length: 8 }, (_, idx) => ({
+            id: `cu-${idx}`,
+            rackId: 'rack-1',
+            color: 0x0ea5e9,
+            categoryCode: 0,
+            points: [[80 + idx * 12, 100], [80 + idx * 12, 132], [180, 132], [180, 160]],
+          }))
+        ),
+        appearance: () => ({
+          caption: 'C-012',
+          start: { copper: true, lampY: -2.82 },
+          end: { copper: true, lampY: 2.82 },
+        }),
+      };
+      drawCablePlugs(g, copperData, [0, 1, 2, 3, 4, 5, 6, 7], 0x0ea5e9);
+      expect(fillSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(fillSpy.mock.calls.length).toBeLessThanOrEqual(22);
+
+      // 4 fiber/SFP non-RJ45 cables without lamps
+      fillSpy.mockClear();
+      const fiberData: CableRenderBatchData = {
+        ...packTestCables(
+          Array.from({ length: 4 }, (_, idx) => ({
+            id: `fb-${idx}`,
+            rackId: 'rack-1',
+            color: 0xf59e0b,
+            categoryCode: 1,
+            points: [[320 + idx * 14, 100], [320 + idx * 14, 130], [420, 130]],
+          }))
+        ),
+        appearance: () => ({
+          caption: 'F-001',
+          start: { copper: false },
+          end: { copper: false },
+        }),
+      };
+      drawCablePlugs(g, fiberData, [0, 1, 2, 3], 0xf59e0b);
+      expect(fillSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(fillSpy.mock.calls.length).toBeLessThanOrEqual(22);
+
+      // Zero-length segments and continuation endpoint on a 2-point stub skip cleanly
+      fillSpy.mockClear();
+      const degenerate: CableRenderBatchData = {
+        ...packTestCables([
+          { id: 'zero', rackId: 'rack-1', color: 0x0ea5e9, points: [[100, 100], [100, 100]] },
+        ]),
+        continuations: new Set([0]),
+      };
+      drawCablePlugs(g, degenerate, [0], 0x0ea5e9);
+      expect(fillSpy).not.toHaveBeenCalled();
+
+      g.destroy();
     });
   });
 });

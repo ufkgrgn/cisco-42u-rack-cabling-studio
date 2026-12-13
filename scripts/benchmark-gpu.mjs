@@ -3,7 +3,7 @@ import {preview} from 'vite';
 import {resolve} from 'node:path';
 import {writeFile} from 'node:fs/promises';
 
-// Usage: node scripts/benchmark-gpu.mjs <production build directory> <project.json> [results.json]
+// Usage: node scripts/benchmark-gpu.mjs <production build directory> <project.json> [results.json] [--close-up]
 // Test page only. Timestamp writes bracket actual render passes, with a single readback after zoom.
 function installTimers() {
   const request=GPUAdapter.prototype.requestDevice;
@@ -74,28 +74,39 @@ try {
   await page.waitForSelector('[data-engine-status="ready"]');
   await page.getByTestId('shared-project-import-input').setInputFiles(resolve(project));
   await page.waitForTimeout(1800);
-  await page.getByLabel('Fit to Screen').click();
+  const closeUp=process.argv.includes('--close-up');
+  if (closeUp) {
+    await page.getByRole('button',{name:/^(Kablolama|Cabling)$/}).click();
+    await page.waitForTimeout(1200);
+    // Frame the U32/33 patch panel and switch of the MDF fixture at 1440x900.
+    await page.mouse.move(230,743);
+    await page.mouse.down();
+    await page.mouse.move(440,215,{steps:14});
+    await page.mouse.up();
+  } else await page.getByLabel(/^(Ekrana Sığdır|Fit to Screen)$/).click();
   await page.waitForTimeout(500);
-  const data=await page.evaluate(async()=>{
+  const data=await page.evaluate(async(closeUp)=>{
     if (!window.startTrial) throw Error('Hardware WebGPU timing unavailable');
     const canvas=document.querySelector('[data-engine-status="ready"] canvas');
     const rect=canvas.getBoundingClientRect();
     const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const sweep=closeUp ? [[17,-26],[17,26]] : [[14,-90],[20,90],[6,-90]];
     window.startTrial();
     for (let cycle=0;cycle<4;cycle++) {
-      for (const [steps,deltaY] of [[14,-90],[20,90],[6,-90]]) {
+      for (const [steps,deltaY] of sweep) {
         for (let i=0;i<steps;i++) {
-          canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:rect.left+rect.width*.5,clientY:rect.top+rect.height*.33,deltaY}));
+          canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:rect.left+rect.width*.5,clientY:rect.top+rect.height*(closeUp ? .5 : .33),deltaY}));
           await next();
           await next();
         }
       }
     }
     return window.endTrial();
-  });
+  },closeUp);
   if (output) await writeFile(output,JSON.stringify(data));
   console.log(data.vendor,data.architecture,data.frames.length,new Set(data.frames.map(x=>x.lod)));
-  if (new Set(data.frames.map(f=>f.lod)).size!==4) throw Error('Zoom sweep did not reach all four tiers. Use a single 42U rack.');
+  if (closeUp && !data.frames.some(f=>parseInt(f.zoom)>=340)) throw Error('Close-up did not reach 340%');
+  if (!closeUp && new Set(data.frames.map(f=>f.lod)).size!==4) throw Error('Zoom sweep did not reach all four tiers. Use a single 42U rack.');
   if (!data.frames.some(x=>x.gpu>0)) throw Error('No valid GPU timestamp spans');
   for(const key of ['gpu','cpu','interval']){
     const a=data.frames.map(f=>f[key]).filter(x=>x!=null).sort((a,b)=>a-b);

@@ -5,6 +5,17 @@ import { getCatalogItem } from '../../core/catalog/catalogRegistry';
 import type { CableEndpoint } from '../../core/types';
 import type { PixiCanvas } from '../../engine/canvas/PixiCanvas';
 import { makePortKey } from '../../engine/spatial/worldGeometry';
+import { tx, useI18n } from '../i18n';
+
+export function mediaName(category:string) {
+  switch(category){
+    case 'copper':return tx('Bakır','Copper');
+    case 'power':return tx('Enerji','Power');
+    case 'dac':return 'DAC';
+    case 'fiber':return 'Fiber';
+    default:return category;
+  }
+}
 
 export function endpointTitle(ep: CableEndpoint, indexes: ProjectLookupIndexes) {
   const device = indexes.deviceById.get(ep.deviceInstanceId);
@@ -17,6 +28,7 @@ export function endpointTitle(ep: CableEndpoint, indexes: ProjectLookupIndexes) 
 }
 
 function PortLens({engine,ep,color}:{engine:PixiCanvas;ep:CableEndpoint;color?:string}) {
+  const { t } = useI18n();
   const ref=useRef<HTMLCanvasElement>(null);
   useLayoutEffect(()=>{
     const device=engine.sceneGraph?.rackContainers.get(ep.rackId)?.deviceMap.get(ep.deviceInstanceId);
@@ -58,12 +70,13 @@ function PortLens({engine,ep,color}:{engine:PixiCanvas;ep:CableEndpoint;color?:s
       ctx.fillRect(target.x-2.6,target.y-1.7,5.2,.6);
     }
   },[ep,engine,color]);
-  return <canvas className="port-lens" aria-label="Port magnifier" width={480} height={188} ref={ref}/>;
+  return <canvas className="port-lens" aria-label={t('Port büyüteci', 'Port magnifier')} width={480} height={188} ref={ref}/>;
 }
 
 export function PortReadout({ep, engine, host}: {
   ep: CableEndpoint; engine: PixiCanvas; host: HTMLElement;
 }) {
+  const { t } = useI18n();
   const project = useProjectStore(s => s.project);
   const indexes = getProjectIndexes(project);
   const point = engine.portInteraction?.getWorldGeometry()?.portsByKey.get(makePortKey(ep.deviceInstanceId,ep.portId));
@@ -76,24 +89,44 @@ export function PortReadout({ep, engine, host}: {
   const remote = cable && (matches(cable.from) ? cable.to : cable.from);
   const other = remote && endpointTitle(remote,indexes);
   const length = cable && (cable.measuredLengthMeters || engine.sceneGraph?.cableBatchRenderer.routedLength(cable.id) || cable.lengthMeters);
-  const left = Math.max(8,Math.min(host.clientWidth - 278,x-135));
-  const gap = Math.min(46,Math.max(22,engine.camera.zoom * 8));
-  const lens=engine.magnifier && engine.camera.zoom<3;
-  const above = y > (lens?224:120) + gap;
+  const width=Math.min(300,host.clientWidth-16);
+  const left=Math.max(8,Math.min(host.clientWidth-width-8,x-width*.67));
+  const gap=Math.min(46,Math.max(22,engine.camera.zoom*10));
+  let up=y-gap-8,down=host.clientHeight-y-gap-8;
+  const base=host.getBoundingClientRect();
+  for(const el of host.querySelectorAll('.selection-tools,.studio-dock,.workspace-panel,.rack-map,.cable-view-modes,.patch-trigger')){
+    const r=el.getBoundingClientRect();
+    if(!r.width||r.right-base.left<left||r.left-base.left>left+width)continue;
+    if(r.bottom-base.top<=y)up=Math.min(up,y-gap-(r.bottom-base.top)-8);
+    if(r.top-base.top>=y)down=Math.min(down,r.top-base.top-y-gap-8);
+  }
+  const above=up>down;
+  const room=above?up:down;
+  const lens=engine.magnifier && engine.camera.zoom<3 && room>260;
+  const dx=Math.min(width-14,Math.max(14,x-left))-x+left;
+  const size=Math.hypot(dx,gap);
+  const angle=Math.atan2(above?-gap:gap,dx);
+  const unit=(end:CableEndpoint)=>{
+    const u=indexes.deviceById.get(end.deviceInstanceId)?.startU;
+    return u?'U'+u+' · ':'';
+  };
   return (
-    <div role="tooltip" className="port-readout" style={{left,top:y+(above?-gap:gap),transform:above?'translateY(-100%)':undefined}}>
+    <>
+    <div aria-hidden="true" className="port-leader" style={{left:x,top:y,width:size,transform:'rotate('+angle+'rad)'}}/>
+    <div role="tooltip" className="port-readout" style={{left,width,maxHeight:Math.max(72,room),top:y+(above?-gap:gap),transform:above?'translateY(-100%)':undefined}}>
       {lens && <PortLens engine={engine} ep={ep} color={cable?.color}/>}
-      <strong>U{indexes.deviceById.get(ep.deviceInstanceId)?.startU} · {title.model} / {title.port}</strong>
+      <strong className="port-line"><span>{unit(ep)}{title.model}</span><b>{title.port}</b></strong>
       {other && cable ? <>
-        <span>U{indexes.deviceById.get(remote!.deviceInstanceId)?.startU} · {other.model} · {other.port}</span>
+        <span className="port-line"><span>{unit(remote!)}{other.model}</span><b>{other.port}</b></span>
         <span className="flex gap-2 items-center">
           <i style={{background:cable.color}}/>
           <span className="truncate" title={cable.id}>{cableLabel(cable.id)}</span>
-          <span className="capitalize">{cable.category}</span>
-          {length ? <span className="whitespace-nowrap ml-auto">{!cable.lengthMeters && '≈ '}{Number(length.toFixed(2))} m</span> : null}
+          <span className="capitalize">{mediaName(cable.category)}</span>
+          {length ? <span className="whitespace-nowrap ml-auto">{!cable.measuredLengthMeters && '≈ '}{Number(length.toFixed(2))} m</span> : null}
         </span>
-      </> : <span>{point.type} · Free · Drag to connect</span>}
-      {cable && <small>Drag to disconnect</small>}
+      </> : <span>{point.type} · {t('Boş · Bağlamak için sürükleyin', 'Free · Drag to connect')}</span>}
+      {cable && <small>{t('Sökmek için sürükleyin', 'Drag to disconnect')}</small>}
     </div>
+    </>
   );
 }

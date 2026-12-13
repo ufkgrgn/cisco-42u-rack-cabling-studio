@@ -10,6 +10,16 @@ export function rj45Width(pitch: number): number {
   return Math.max(0, Math.min(9.75, pitch - .6));
 }
 
+// Shared by the baked plate and the close-up vector pass.
+export function socketHeight(w:number,y:number) {
+  return Math.min(w*.84,Math.abs(y-16)<2 ? 12 : Math.min(10,Math.abs(y-16)*1.96),y*2-1,(32-y)*2-1);
+}
+
+// Center of the left LED recess in the silver RJ45 bezel.
+export function lampOffset(width:number,height:number,lower:boolean) {
+  return {lampX:1.72-width/2,lampY:lower ? height/2-1.295 : 1.275-height/2};
+}
+
 export function measureRows(parametricPorts: readonly ParametricPort[]): Map<number, number> {
   const rows = new Map<number, number[]>();
   for (const port of parametricPorts) {
@@ -113,25 +123,37 @@ export function paintPlate(
   ctx.scale(1,units);
   if (rear) return paintRear(ctx,item,ports);
   const body = silver
-    ? shade(0,32,'#f7f8fb','#c1c3c7','#d9dadd','#c3c5c9','#a4a7ac')
+    ? shade(0,32,'#fafbff','#b3b6bd','#dadde2','#f2f3f5','#c4c6cd','#a6a9b0','#dfe1e6')
     : shade(0,32,'#51545a','#25282b','#17191c','#33373c');
   box(24,.6,480,30.8,body);
   if (!duct && !patch) {
-    box(24,1,480,29.8,style.base+'af');
+    box(24,1,480,29.8,style.base+(silver?'80':'af'));
     box(24.5,1.6,1.8,28.8,style.accent);
   }
   box(24,.7,480,.35,edge);
   box(24,30.9,480,.3,edge);
   // Brushed finish is baked once per model. A deterministic sequence prevents shimmer.
-  const sheen = ctx.createLinearGradient(24,0,504,0);
-  ['#10162338','#ffffff3d','#10182720','#ffffff24','#05091826','#ffffff30','#11141d2e'].forEach((c,i,colors)=>sheen.addColorStop(i/(colors.length-1),c));
+  const sheen = ctx.createLinearGradient(24,0,504,38);
+  ['#10162345','#ffffff48','#10182724','#ffffff36','#05091826','#ffffff34','#11141d38'].forEach((c,i,colors)=>sheen.addColorStop(i/(colors.length-1),c));
   box(24,1,480,30,sheen);
   let seed=73;
   const noise=()=> (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
-  for (const tint of ['#ffffff1c','#03081617']) {
+  for (const tint of ['#ffffff26','#10121a20']) {
     ctx.fillStyle=tint;
     for (let i=0;i<460;i++) {
-      ctx.fillRect(25+noise()*421,1.25+noise()*29.2,5+noise()*51,.19);
+      ctx.fillRect(25+noise()*421,1.25+noise()*29.2,5+noise()*51,.24);
+    }
+  }
+  // Rolled edge, reflection and the occlusion under the lower return.
+  if (!duct) {
+    box(24,1,480,1.26,shade(1,1.26,'#ffffffeb','#ffffff55','#0e152228','#090e1600'));
+    box(24,29.35,480,1.65,shade(29.35,1.65,'#07091200','#07091254','#ffffff66','#070912aa'));
+    for(const x of [24,500]) {
+      const lip=ctx.createLinearGradient(x,0,x+4,0);
+      lip.addColorStop(0,x===24?'#07091165':'#090b1200');
+      lip.addColorStop(.5,'#ffffff48');
+      lip.addColorStop(1,x===24?'#090b1200':'#07091185');
+      box(x,1,4,30,lip);
     }
   }
   box(24,1,480,.36,'#ffffffbd');
@@ -155,11 +177,35 @@ export function paintPlate(
       const brand = Math.min(panel,70);
       const cx = 29+brand/2;
       if (!patch) {
-        text((item.manufacturer || '').toUpperCase(),cx,6,6.5,ink,brand-3);
-        text(style.family,cx,14,6,ink,brand-3);
+        if (/^cisco\b/i.test(item.manufacturer)) {
+          const step=Math.min(3.1,(brand-4)/9);
+          ctx.save();
+          ctx.lineCap='round';
+          ctx.lineWidth=step*.42;
+          ctx.strokeStyle=ink;
+          ctx.beginPath();
+          [1,2.35,3.8,2.35,1,2.35,3.8,2.35,1].forEach((h,i)=>{
+            const x=cx+(i-4)*step;
+            ctx.moveTo(x,4.15-h/2);
+            ctx.lineTo(x,4.15+h/2);
+          });
+          ctx.stroke();
+          ctx.restore();
+          text('C I S C O',cx,9.1,5.1,ink,brand-3);
+          text(style.family,cx,15,5.45,ink,brand-3);
+        } else {
+          text((item.manufacturer || '').toUpperCase(),cx,6,6.5,ink,brand-3);
+          text(style.family,cx,14,6,ink,brand-3);
+        }
       }
       labelWidth = brand;
-      box(29,19,brand,10,'#101318');
+      ctx.beginPath();
+      ctx.roundRect(29,19,brand,10,1.45);
+      ctx.fillStyle=shade(19,10,'#24262b','#0a0c10','#16191f');
+      ctx.fill();
+      ctx.strokeStyle=silver?'#ffffffbb':'#717984';
+      ctx.lineWidth=.25;
+      ctx.stroke();
       if (!patch && margin > brand + 13) {
         const start = Math.max(brand+(margin >= 108 ? 53 : 34),margin-17);
         ctx.beginPath();
@@ -174,10 +220,10 @@ export function paintPlate(
             ctx.closePath();
           }
         }
-        ctx.lineWidth=.32;
-        ctx.strokeStyle='#ffffffa0';
+        ctx.lineWidth=.54;
+        ctx.strokeStyle=silver?'#ffffffeb':'#818891';
         ctx.stroke();
-        ctx.fillStyle=shade(3,26,'#040507','#212326','#080a0c');
+        ctx.fillStyle=shade(3,26,'#020305','#11151b','#040609');
         ctx.fill();
       }
     }
@@ -232,7 +278,7 @@ export function paintPlate(
       );
       const wide = p.type.toLowerCase().startsWith('qsfp');
       const w = copper ? rj45Width(spacing) : Math.min(wide ? 18 : 13.5,spacing*.94);
-      const h = Math.min(w*.84,Math.abs(y-16)<2 ? 12 : Math.min(10,Math.abs(y-16)*1.96),y*2-1,(32-y)*2-1);
+      const h = socketHeight(w,y);
       if (w < 3 || h < 3) continue;
       const l=x-w/2, t=y-h/2;
       box(l-.3,t-.25,w+.6,h+.5,'#151619');
@@ -241,7 +287,8 @@ export function paintPlate(
       if (copper) {
         const flip = y>16;
         const contactY = flip?t+.9:t+h-2.95;
-        const ledY = flip?t+h-1.95:t+.62;
+        const lens = lampOffset(w,h,flip);
+        const ledY = y+lens.lampY-.655;
         const gold = shade(contactY,2.3,'#634421','#efc361','#fff5b7','#9b641e','#583608');
         box(l+.65,t+.7,w-1.3,h-1.4,shade(t,h,'#070708','#222326','#060607'));
         box(l+1.1,t+1.45,w-2.2,h-2.9,'#040506');
@@ -251,9 +298,9 @@ export function paintPlate(
         }
         box(x-1.5,ledY,3,1.35,'#030304');
         if (!patch) {
-          for (const lx of [l+.65,l+w-2.8]) {
+          for (const lx of [x+lens.lampX-1.07,x-lens.lampX-1.07]) {
             box(lx,ledY,2.15,1.35,'#080a0a');
-            box(lx+.16,ledY+.13,1.82,1.05,shade(ledY,1.2,'#858d86','#32423d','#445451'));
+            box(lx+.16,ledY+.13,1.82,1.05,shade(ledY,1.2,'#52605d','#132022','#293333'));
           }
         }
       } else {
@@ -270,17 +317,18 @@ export function paintPlate(
       const digits = portNumber(p.name);
       const free = y<=16 ? t : 32-t-h;
       if (digits && free>2.6) {
-        const cy = strips.length ? 5.3 : y<=16 ? free/2 : 32-free/2;
+        const offset = (free + (patch ? 0 : .88))/2;
+        const cy = strips.length ? 5.3 : y<=16 ? offset : 32-offset;
         if (patch && !strips.length) {
           const band=Math.min(6.2,free-.4);
           box(l,cy-band/2,w,band,'#e6e9ed');
         }
-        const scale = Math.min(1.04,(free-1.1)/4.6,(w-.6)/5.6);
+        const scale = Math.min(1.04,(free-(patch ? 1.1 : 1.76))/4.68,(w-.6)/5.6);
         ctx.beginPath();
         drawDigits(ctx,digits,x,cy-2*scale,scale);
-        ctx.lineWidth=.56*scale;
+        ctx.lineWidth=.68*scale;
         ctx.lineCap='butt';
-        ctx.strokeStyle=patch || silver ? '#0a0e12' : '#e5eef2';
+        ctx.strokeStyle=patch || silver ? '#020508' : '#fafcff';
         ctx.stroke();
       }
     }

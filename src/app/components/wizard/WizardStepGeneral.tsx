@@ -1,5 +1,6 @@
 import React from 'react';
 import { DeviceCatalogItem, DeviceCategory } from '../../../core/types';
+import { useI18n } from '../../i18n';
 
 interface WizardStepGeneralProps {
   device: Partial<DeviceCatalogItem>;
@@ -8,19 +9,20 @@ interface WizardStepGeneralProps {
 
 const MANUFACTURERS = ['Cisco', 'Dell', 'HPE', 'Juniper', 'Arista', 'Fortinet', 'Estap', 'Generic', 'Custom'];
 
-const CATEGORIES: { value: DeviceCategory; label: string }[] = [
-  { value: 'switch', label: 'Network Switch (Ağ Anahtarı)' },
-  { value: 'router', label: 'Router (Yönlendirici)' },
-  { value: 'server', label: 'Rack Server (Sunucu)' },
-  { value: 'patch-panel', label: 'Patch Panel / ODF (Sonlandırma)' },
-  { value: 'pdu', label: 'Power Distribution Unit / ATS (PDU)' },
-  { value: 'organizer', label: 'Cable Organizer (Kablo Düzenleyici)' },
-  { value: 'accessory', label: 'Rack Accessory (Aksesuar)' },
-  { value: 'blank', label: 'Blanking Panel (Kör Panel)' },
-  { value: 'compact', label: 'Compact Hardware (Kompakt Cihaz)' }
+const CATEGORIES: { value: DeviceCategory; tr: string; en: string }[] = [
+  { value: 'switch', tr: 'Ağ Anahtarı (Switch)', en: 'Network Switch' },
+  { value: 'router', tr: 'Yönlendirici (Router)', en: 'Router' },
+  { value: 'server', tr: 'Kabin Sunucusu (Server)', en: 'Rack Server' },
+  { value: 'patch-panel', tr: 'Patch Panel / ODF', en: 'Patch Panel / ODF' },
+  { value: 'pdu', tr: 'Güç Dağıtım / ATS (PDU)', en: 'Power Distribution Unit / ATS (PDU)' },
+  { value: 'organizer', tr: 'Kablo Düzenleyici', en: 'Cable Organizer' },
+  { value: 'accessory', tr: 'Kabin Aksesuarı', en: 'Rack Accessory' },
+  { value: 'blank', tr: 'Kör Panel (Blank)', en: 'Blanking Panel' },
+  { value: 'compact', tr: 'Kompakt Cihaz', en: 'Compact Hardware' }
 ];
 
 export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, onChange }) => {
+  const { t } = useI18n();
   const handleNameChange = (name: string) => {
     const slug = name
       .toLowerCase()
@@ -33,15 +35,15 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
   return (
     <div className="space-y-4">
       <div className="border-b border-gray-700/60 pb-2">
-        <h3 className="text-sm font-semibold text-white">Adım 1: Genel Bilgiler & Kimlik</h3>
-        <p className="text-xs text-gray-400">Cihazın model adını, üreticisini ve kategorisini belirleyin.</p>
+        <h3 className="text-sm font-semibold text-white">{t('Adım 1: Genel Bilgiler & Kimlik', 'Step 1: General Info & Identity')}</h3>
+        <p className="text-xs text-gray-400">{t('Cihazın model adını, üreticisini ve kategorisini belirleyin.', 'Specify the device model name, vendor, and category.')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Model Name */}
         <div className="col-span-2">
           <label htmlFor="model-name" className="block text-xs font-medium text-gray-300 mb-1">
-            Model adı <span className="text-red-400">*</span>
+            {t('Model adı', 'Model name')} <span className="text-red-400">*</span>
           </label>
           <input
             id="model-name"
@@ -50,11 +52,11 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
             required
             value={device.name || ''}
             onChange={(e) => handleNameChange(e.target.value)}
-            placeholder="Örn: Cisco Catalyst 9300-24T veya Özel Sunucu"
+            placeholder={t('Örn: Cisco Catalyst 9300-24T veya Özel Sunucu', 'e.g., Cisco Catalyst 9300-24T or Custom Server')}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-gray-100 placeholder-gray-500 focus:outline-none focus:border-sky-500"
           />
           <div className="flex justify-between text-[10px] text-gray-500 mt-0.5">
-            <span>Benzersiz donanım adı</span>
+            <span>{t('Benzersiz donanım adı', 'Unique hardware name')}</span>
             <span>{(device.name || '').length}/100</span>
           </div>
         </div>
@@ -62,7 +64,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
         {/* Unique ID */}
         <div>
           <label htmlFor="device-id" className="block text-xs font-medium text-gray-300 mb-1">
-            Katalog ID (Benzersiz Anahtar) <span className="text-red-400">*</span>
+            {t('Katalog ID (Benzersiz Anahtar)', 'Catalog ID (Unique Key)')} <span className="text-red-400">*</span>
           </label>
           <input
             id="device-id"
@@ -78,7 +80,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
         {/* Manufacturer */}
         <div>
           <label htmlFor="manufacturer" className="block text-xs font-medium text-gray-300 mb-1">
-            Üretici Firma
+            {t('Üretici Firma', 'Manufacturer')}
           </label>
           <select
             id="manufacturer"
@@ -95,7 +97,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
         {/* Category */}
         <div>
           <label htmlFor="category" className="block text-xs font-medium text-gray-300 mb-1">
-            Kategori
+            {t('Kategori', 'Category')}
           </label>
           <select
             id="category"
@@ -104,7 +106,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-gray-100 focus:outline-none focus:border-sky-500"
           >
             {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>{c.label}</option>
+              <option key={c.value} value={c.value}>{t(c.tr, c.en)}</option>
             ))}
           </select>
         </div>
@@ -112,7 +114,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
         {/* Model Tag */}
         <div>
           <label htmlFor="model-tag" className="block text-xs font-medium text-gray-300 mb-1">
-            Model Etiketi / Kodu (Facia Tag)
+            {t('Model Etiketi / Kodu (Ön Yüz)', 'Model Tag / Code (Faceplate)')}
           </label>
           <input
             id="model-tag"
@@ -120,7 +122,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
             maxLength={40}
             value={device.modelTag || ''}
             onChange={(e) => onChange({ modelTag: e.target.value })}
-            placeholder="Örn: WS-C2960X-24PS-L"
+            placeholder={t('Örn: WS-C2960X-24PS-L', 'e.g., WS-C2960X-24PS-L')}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-gray-100 placeholder-gray-500 focus:outline-none focus:border-sky-500"
           />
         </div>
@@ -128,7 +130,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
         {/* Description */}
         <div className="col-span-2">
           <label htmlFor="description" className="block text-xs font-medium text-gray-300 mb-1">
-            Teknik Açıklama
+            {t('Teknik Açıklama', 'Technical Description')}
           </label>
           <textarea
             id="description"
@@ -136,7 +138,7 @@ export const WizardStepGeneral: React.FC<WizardStepGeneralProps> = ({ device, on
             maxLength={1000}
             value={device.desc || ''}
             onChange={(e) => onChange({ desc: e.target.value })}
-            placeholder="Cihaz özellikleri, montaj notları ve kablolama yönergeleri..."
+            placeholder={t('Cihaz özellikleri, montaj notları ve kablolama yönergeleri...', 'Device specifications, mounting notes, and cabling guidelines...')}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-gray-100 placeholder-gray-500 focus:outline-none focus:border-sky-500 resize-none"
           />
           <div className="text-right text-[10px] text-gray-500">

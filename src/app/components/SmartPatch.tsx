@@ -8,6 +8,7 @@ import {SmartPatchCommand} from '../../core/history/commands/CablingCommands';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
 import {CableWorkerClient} from '../../engine/cabling/cableWorkerClient';
 import {buildCableRouteInput,type PixiCanvas} from '../../engine/canvas/PixiCanvas';
+import {tx,useI18n} from '../i18n';
 
 import type {CableRun} from '../../core/types';
 
@@ -28,6 +29,7 @@ export function SmartPatch({engine,trigger}:Props & {trigger:boolean}) {
 }
 
 function PatchDialog({engine,close,seed}:Props & {seed?:CableRun;close:()=>void}) {
+  const { t } = useI18n();
   const project=useProjectStore(s=>s.project);
   const face=useSelectionStore(s=>s.activeFace);
   const selected=useSelectionStore(s=>s.selectedPort?.deviceInstanceId ?? s.selectedId);
@@ -132,41 +134,42 @@ function PatchDialog({engine,close,seed}:Props & {seed?:CableRun;close:()=>void}
   },[]);
   function apply() {
     const result=engineBridge.dispatchCommand(new SmartPatchCommand(request,ready));
-    if (!result.success) return setError(result.error??'Patch failed');
+    if (!result.success) return setError(result.error??tx('Yama başarısız', 'Patch failed'));
     if(ready.length===1)engineBridge.emit('cabling:created',{cableId:ready[0]!.id});
     useSelectionStore.getState().selectGroup('cable',ready.map(c=>c.id));
     close();
   }
+  const faceLabel = face === 'front' ? t('Ön yüz', 'front face') : t('Arka yüz', 'rear face');
   return <dialog ref={dialog} className="patch-dialog" aria-label="Smart Patch" onCancel={close}>
-    <header><Cable size={19}/><strong>Smart Patch</strong><span className="patch-face">{face} face</span><button aria-label="Close Smart Patch" onClick={close}><X size={18}/></button></header>
+    <header><Cable size={19}/><strong>Smart Patch</strong><span className="patch-face">{faceLabel}</span><button aria-label={t('Smart Patch kapat', 'Close Smart Patch')} onClick={close}><X size={18}/></button></header>
     <div className="patch-options" onChange={e=>{if ((e.target as HTMLInputElement).type!=='color') setExcluded([]);setError('');}}>
-      <label>Media<select value={media} onChange={e=>{
+      <label>{t('Ortam', 'Media')}<select value={media} onChange={e=>{
         setMedia(e.target.value as PatchRequest['media']);setFirst(0);setLast(0);setSrc('');setDst('');setReverse(false);
-      }}><option value="copper">Copper</option><option value="fiber">Fiber</option><option value="dac">DAC</option></select></label>
-      <label>Pairs<input type="number" min="1" max="96" value={count || ''} onChange={e=>setCount(Number(e.target.value))}/></label>
-      <label>Order<select value={reverse?'reverse':'forward'} onChange={e=>{
+      }}><option value="copper">{t('Bakır', 'Copper')}</option><option value="fiber">Fiber</option><option value="dac">DAC</option></select></label>
+      <label>{t('Çift sayısı', 'Pairs')}<input type="number" min="1" max="96" value={count || ''} onChange={e=>setCount(Number(e.target.value))}/></label>
+      <label>{t('Sıralama', 'Order')}<select value={reverse?'reverse':'forward'} onChange={e=>{
         const rev=e.target.value==='reverse';setReverse(rev);setLast(rev ? (target?.ports.length??1)-1 : 0);
-      }}><option value="forward">Ascending</option><option value="reverse">Reverse target</option></select></label>
-      <label>Side duct<select value={side} onChange={e=>setSide(e.target.value as typeof side)}><option value="auto">Auto</option><option value="left">Left</option><option value="right">Right</option></select></label>
-      <label>Color<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>
+      }}><option value="forward">{t('Artan', 'Ascending')}</option><option value="reverse">{t('Hedefi ters çevir', 'Reverse target')}</option></select></label>
+      <label>{t('Yan kanal', 'Side duct')}<select value={side} onChange={e=>setSide(e.target.value as typeof side)}><option value="auto">{t('Otomatik', 'Auto')}</option><option value="left">{t('Sol', 'Left')}</option><option value="right">{t('Sağ', 'Right')}</option></select></label>
+      <label>{t('Renk', 'Color')}<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>
     </div>
     {source && target ? <>
       <div className="patch-ends" onChange={()=>{setExcluded([]);setError('');}}>
         {([source,target] as const).map((dev,i)=><div key={i}>
-          <label>{i?'Destination':'Source'}<select value={dev.id} onChange={e=>{
+          <label>{i?t('Hedef', 'Destination'):t('Kaynak', 'Source')}<select value={dev.id} onChange={e=>{
             const id=e.target.value;
             if (i) {setDst(id);setLast(reverse ? (others.find(d=>d.id===id)?.ports.length??1)-1 : 0);}
             else {setSrc(id);setFirst(0);setLast(0);setReverse(false);if (id===target.id) setDst(source.id);}
           }}>{(i?others:devices).map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select></label>
-          <label>First port<select aria-label={i?'First destination port':'First source port'} value={i?last:first}
+          <label>{t('Başlangıç portu', 'First port')}<select aria-label={i?t('İlk hedef portu', 'First destination port'):t('İlk kaynak portu', 'First source port')} value={i?last:first}
             onChange={e=>(i?setLast:setFirst)(Number(e.target.value))}>
             {dev.ports.map((p,n)=><option key={p.id} value={n}>{p.name}</option>)}
           </select></label>
         </div>)}
       </div>
       <div className="patch-summary">
-        <strong>Port mapping</strong>
-        <p role="status">{rows.length ? ready.length+' ready · '+(rows.length-ready.length)+' skipped' : 'Choose 1–96 pairs.'}</p>
+        <strong>{t('Port eşleştirme', 'Port mapping')}</strong>
+        <p role="status">{rows.length ? t(`${ready.length} hazır · ${rows.length-ready.length} atlandı`, `${ready.length} ready · ${rows.length-ready.length} skipped`) : t('1–96 arası çift seçin.', 'Choose 1–96 pairs.')}</p>
       </div>
       {rows.length===1 && active ? <div className="patch-single" data-locked={!!active.issue} style={{'--wire':color} as React.CSSProperties}>
         <strong>{active.from}</strong><i/><span>{active.issue ?? active.cable?.id}</span><i/><strong>{active.to}</strong>
@@ -186,20 +189,20 @@ function PatchDialog({engine,close,seed}:Props & {seed?:CableRun;close:()=>void}
       <div className="patch-readout">{active && <><strong>{active.from}</strong><ArrowRight size={14}/><strong>{active.to}</strong>
         <span>{active.issue ?? active.cable?.id}{active.cable?.purchaseLengthMeters ? ' · '+active.cable.purchaseLengthMeters+' m':''}</span></>}
       </div>
-      <div className="patch-hint">Click a pair to skip or restore it. Occupied ports stay locked. Numbering stays fixed.</div>
+      <div className="patch-hint">{t('Atlamak veya geri yüklemek için bir çifte tıklayın. Dolu portlar kilitli kalır. Numaralandırma sabit kalır.', 'Click a pair to skip or restore it. Occupied ports stay locked. Numbering stays fixed.')}</div>
       </>}
-      {rows.length===1 && active?.issue && <div className="patch-hint">Choose another source or destination port above. Existing connections are kept.</div>}
+      {rows.length===1 && active?.issue && <div className="patch-hint">{t('Yukarıdan başka bir kaynak veya hedef port seçin. Mevcut bağlantılar korunur.', 'Choose another source or destination port above. Existing connections are kept.')}</div>}
       <div className="patch-stock">
-        <label className="patch-check"><input type="checkbox" checked={assignLengths} onChange={e=>setAssignLengths(e.target.checked)}/> Assign standard patch lengths</label>
-        {pending ? <div className="patch-progress" role="status"><progress aria-label="Calculating cable lengths"/> Routing…
+        <label className="patch-check"><input type="checkbox" checked={assignLengths} onChange={e=>setAssignLengths(e.target.checked)}/> {t('Standart kablo metrajı ata', 'Assign standard patch lengths')}</label>
+        {pending ? <div className="patch-progress" role="status"><progress aria-label={t('Kablo uzunlukları hesaplanıyor', 'Calculating cable lengths')}/> {t('Yönlendiriliyor…', 'Routing…')}
           <button type="button" onClick={()=>{
             worker.current?.dispose();
             worker.current=null;
             setAssignLengths(false);
-          }}>Stop routing</button></div> : lengthBreakdown.map(b=><span key={b.meters}>{b.count} × {b.meters} m</span>)}
+          }}>{t('Yönlendirmeyi durdur', 'Stop routing')}</button></div> : lengthBreakdown.map(b=><span key={b.meters}>{b.count} × {b.meters} m</span>)}
       </div>
-      {(error || missing>0) && <div role="alert">{error || missing+' lengths unavailable. Disable length assignment to continue.'}</div>}
-    </> : <p>Two devices with matching ports are required on the {face} face.</p>}
-    <footer><button onClick={close}>Cancel</button><button disabled={!ready.length || pending || missing>0} onClick={apply}>Connect {ready.length} {ready.length===1?'pair':'pairs'}</button></footer>
+      {(error || missing>0) && <div role="alert">{error || t(`${missing} uzunluk hesaplanamadı. Devam etmek için uzunluk atamayı kapatın.`, `${missing} lengths unavailable. Disable length assignment to continue.`)}</div>}
+    </> : <p>{t(`${face === 'front' ? 'Ön' : 'Arka'} yüzde eşleşen portlara sahip iki cihaz gereklidir.`, `Two devices with matching ports are required on the ${face} face.`)}</p>}
+    <footer><button onClick={close}>{t('İptal', 'Cancel')}</button><button disabled={!ready.length || pending || missing>0} onClick={apply}>{t(`${ready.length} çifti bağla`, `Connect ${ready.length} ${ready.length===1?'pair':'pairs'}`)}</button></footer>
   </dialog>;
 }

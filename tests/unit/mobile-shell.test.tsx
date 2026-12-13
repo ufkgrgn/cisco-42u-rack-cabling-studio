@@ -9,6 +9,7 @@ import { MobileQrScanner } from '../../src/app/mobile/MobileQrScanner';
 import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import { useHistoryStore } from '../../src/core/state/historyStore';
+import { useI18nStore } from '../../src/app/i18n';
 import {
   ObservationRecordSchema,
   ProjectSchemaV3,
@@ -141,6 +142,10 @@ function createFieldTestProject(): ProjectV3 {
 
 describe('Phase 3 Wave 1: FieldMobileShell & Mobile Companion', () => {
   beforeEach(() => {
+    if (typeof window.localStorage?.clear === 'function') {
+      window.localStorage.clear();
+    }
+    useI18nStore.getState().setLocale('tr');
     useHistoryStore.getState().clearHistory();
     useSelectionStore.getState().clearSelection();
     useSelectionStore.getState().setActiveRack('rack-mdf');

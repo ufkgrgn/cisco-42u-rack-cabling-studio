@@ -46,13 +46,19 @@ export class CablePreview {
       .stroke({color,width:2.5/zoom,join:'round'})
       .roundRect(a.x-5,a.y-4,10,8,1).stroke({color:0x438aff,width:2/zoom});
     if (b) this.line.roundRect(x-6,y-5,12,10,1).fill({color,alpha:.24}).roundRect(x-6,y-5,12,10,1).stroke({color,width:2.5/zoom});
-    const label = (this.valid === undefined ? 'Preview' : this.valid ? '✓ Compatible' : '× '+(this.issue || 'Unavailable')) +
+    const tr=document.documentElement.lang==='tr';
+    const label = (tr ? (this.valid===undefined?'Önizleme':this.valid?'✓ Uyumlu':'× Bağlantı uygun değil')
+      : this.valid === undefined ? 'Preview' : this.valid ? '✓ Compatible' : '× '+(this.issue || 'Unavailable')) +
       ' · ≈ ' + estimateDropMeters(x-a.x,y-a.y).toFixed(1) + ' m';
     if (this.badge.textContent !== label) this.badge.textContent = label;
     this.badge.hidden = false;
     this.badge.style.color = color;
-    const left = bounds && screen.x > bounds.width - 312 ? Math.max(-10,screen.x-320) : screen.x;
-    const top = bounds && screen.y > bounds.height - 60 ? screen.y - 70 : screen.y;
-    this.badge.style.transform = 'translate(' + left + 'px,' + top + 'px)';
+    // Percentages in translate resolve against the badge itself, even when
+    // the validation text changes. No layout reads in the pointer loop.
+    const left = bounds && screen.x > bounds.width - 312;
+    const above = bounds && screen.y > bounds.height - 60;
+    const xOffset = left ? 'max(4px, '+(screen.x-14)+'px - 100%)' : (screen.x+14)+'px';
+    const yOffset = above ? 'max(4px, '+(screen.y-14)+'px - 100%)' : (screen.y+14)+'px';
+    this.badge.style.transform = 'translate('+xOffset+', '+yOffset+')';
   }
 }

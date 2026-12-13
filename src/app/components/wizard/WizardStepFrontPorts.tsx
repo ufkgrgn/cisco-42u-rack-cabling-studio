@@ -1,27 +1,29 @@
 import React, { useState } from 'react';
 import { DeviceCatalogItem, PortDefinition, PortType } from '../../../core/types';
+import { useI18n } from '../../i18n';
 
 interface WizardStepFrontPortsProps {
   device: Partial<DeviceCatalogItem>;
   onChange: (updates: Partial<DeviceCatalogItem>) => void;
 }
 
-const PORT_TYPES: { value: PortType; label: string }[] = [
-  { value: 'rj45', label: 'RJ45 (Bakır Gigabit / 10G)' },
-  { value: 'sfp', label: 'SFP (1G Fiber Cages)' },
-  { value: 'sfp+', label: 'SFP+ (10G Fiber Cages)' },
-  { value: 'sfp28', label: 'SFP28 (25G Fiber Cages)' },
-  { value: 'qsfp+', label: 'QSFP+ (40G Cages)' },
-  { value: 'qsfp28', label: 'QSFP28 (100G Cages)' },
-  { value: 'lc', label: 'LC Duplex (Optik Kuplör)' },
-  { value: 'sc', label: 'SC Duplex (Optik Kuplör)' },
-  { value: 'dac', label: 'DAC (Direct Attach Copper)' },
-  { value: 'c13', label: 'IEC C13 (PDU Çıkış)' },
-  { value: 'c14', label: 'IEC C14 (Güç Giriş)' },
-  { value: 'terminal', label: 'Terminal / Konsol / Buton' }
+const PORT_TYPES: { value: PortType; tr: string; en: string }[] = [
+  { value: 'rj45', tr: 'RJ45 (Bakır Gigabit / 10G)', en: 'RJ45 (Copper Gigabit / 10G)' },
+  { value: 'sfp', tr: 'SFP (1G Fiber Yuva)', en: 'SFP (1G Fiber Cage)' },
+  { value: 'sfp+', tr: 'SFP+ (10G Fiber Yuva)', en: 'SFP+ (10G Fiber Cage)' },
+  { value: 'sfp28', tr: 'SFP28 (25G Fiber Yuva)', en: 'SFP28 (25G Fiber Cage)' },
+  { value: 'qsfp+', tr: 'QSFP+ (40G Yuva)', en: 'QSFP+ (40G Cage)' },
+  { value: 'qsfp28', tr: 'QSFP28 (100G Yuva)', en: 'QSFP28 (100G Cage)' },
+  { value: 'lc', tr: 'LC Duplex (Optik Kuplör)', en: 'LC Duplex (Optical Coupler)' },
+  { value: 'sc', tr: 'SC Duplex (Optik Kuplör)', en: 'SC Duplex (Optical Coupler)' },
+  { value: 'dac', tr: 'DAC (Direct Attach Copper)', en: 'DAC (Direct Attach Copper)' },
+  { value: 'c13', tr: 'IEC C13 (PDU Çıkış)', en: 'IEC C13 (PDU Outlet)' },
+  { value: 'c14', tr: 'IEC C14 (Güç Giriş)', en: 'IEC C14 (Power Inlet)' },
+  { value: 'terminal', tr: 'Terminal / Konsol / Buton', en: 'Terminal / Console / Button' }
 ];
 
 export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ device, onChange }) => {
+  const { t } = useI18n();
   const currentPorts = device.ports || [];
   const [portCount, setPortCount] = useState<number>(currentPorts.length);
   const [portType, setPortType] = useState<PortType>(currentPorts[0]?.type || 'rj45');
@@ -70,15 +72,15 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
   return (
     <div className="space-y-4">
       <div className="border-b border-gray-700/60 pb-2">
-        <h3 className="text-sm font-semibold text-white">Adım 4: Ön Panel Port Matrisi (0-96 Port)</h3>
-        <p className="text-xs text-gray-400">Ön yüzdeki ağ portlarını, hızlarını ve PoE yeteneklerini yapılandırın.</p>
+        <h3 className="text-sm font-semibold text-white">{t('Adım 4: Ön Panel Port Matrisi (0-96 Port)', 'Step 4: Front Panel Port Matrix (0-96 Ports)')}</h3>
+        <p className="text-xs text-gray-400">{t('Ön yüzdeki ağ portlarını, hızlarını ve PoE yeteneklerini yapılandırın.', 'Configure front-face network ports, speeds, and PoE capabilities.')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#161f30] p-3 rounded-lg border border-[#232f45]">
         {/* Port Count */}
         <div>
           <label htmlFor="port-count" className="block text-xs font-semibold text-sky-400 mb-1">
-            Port sayısı <span className="text-red-400">*</span>
+            {t('Port sayısı', 'Port count')} <span className="text-red-400">*</span>
           </label>
           <input
             id="port-count"
@@ -98,7 +100,7 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
         {/* Port Type */}
         <div>
           <label htmlFor="port-type" className="block text-xs font-semibold text-sky-400 mb-1">
-            Port tipi <span className="text-red-400">*</span>
+            {t('Port tipi', 'Port type')} <span className="text-red-400">*</span>
           </label>
           <select
             id="port-type"
@@ -110,8 +112,8 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
             }}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-white focus:outline-none focus:border-sky-500"
           >
-            {PORT_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
+            {PORT_TYPES.map((pt) => (
+              <option key={pt.value} value={pt.value}>{t(pt.tr, pt.en)}</option>
             ))}
           </select>
         </div>
@@ -119,7 +121,7 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
         {/* Speed */}
         <div>
           <label htmlFor="port-speed" className="block text-xs font-medium text-gray-300 mb-1">
-            Bağlantı Hızı
+            {t('Bağlantı Hızı', 'Link Speed')}
           </label>
           <select
             id="port-speed"
@@ -138,7 +140,7 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
 
         {/* Port Presets */}
         <div className="col-span-3 flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[11px] text-gray-400">Hızlı Adet:</span>
+          <span className="text-[11px] text-gray-400">{t('Hızlı Adet:', 'Quick Count:')}</span>
           {[0, 8, 12, 16, 24, 48, 96].map((cnt) => (
             <button
               key={cnt}
@@ -159,7 +161,7 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
         {/* Numbering & Layout */}
         <div>
           <label htmlFor="port-prefix" className="block text-xs font-medium text-gray-300 mb-1">
-            İsimlendirme Ön Eki
+            {t('İsimlendirme Ön Eki', 'Naming Prefix')}
           </label>
           <input
             id="port-prefix"
@@ -169,14 +171,14 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
               setPrefix(e.target.value);
               generatePorts(portCount, portType, portSpeed, poeEnabled, e.target.value, rows);
             }}
-            placeholder="Örn: Gi1/0/, Port , P"
+            placeholder={t('Örn: Gi1/0/, Port , P', 'e.g., Gi1/0/, Port , P')}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-white font-mono focus:outline-none focus:border-sky-500"
           />
         </div>
 
         <div>
           <label htmlFor="row-layout" className="block text-xs font-medium text-gray-300 mb-1">
-            Satır Düzeni
+            {t('Satır Düzeni', 'Row Layout')}
           </label>
           <select
             id="row-layout"
@@ -188,8 +190,8 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
             }}
             className="w-full px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-white focus:outline-none focus:border-sky-500"
           >
-            <option value={2}>2 Satır (Standart 1U Switch/Patch Panel)</option>
-            <option value={1}>1 Satır (Yatay Tek Sıra)</option>
+            <option value={2}>{t('2 Satır (Standart 1U Switch/Patch Panel)', '2 Rows (Standard 1U Switch/Patch Panel)')}</option>
+            <option value={1}>{t('1 Satır (Yatay Tek Sıra)', '1 Row (Single Horizontal Row)')}</option>
           </select>
         </div>
 
@@ -204,20 +206,20 @@ export const WizardStepFrontPorts: React.FC<WizardStepFrontPortsProps> = ({ devi
               }}
               className="w-4 h-4 rounded text-sky-500 bg-gray-900 border-gray-700 focus:ring-sky-500"
             />
-            <span className="text-xs text-amber-400 font-medium">PoE Desteği (Power over Ethernet)</span>
+            <span className="text-xs text-amber-400 font-medium">{t('PoE Desteği (Power over Ethernet)', 'PoE Support (Power over Ethernet)')}</span>
           </label>
         </div>
       </div>
 
       {/* Ports summary indicator */}
       <div className="flex items-center justify-between text-xs text-gray-400 px-1">
-        <span>Oluşturulan Ön Port Sayısı: <strong className="text-white">{currentPorts.length}</strong></span>
+        <span>{t('Oluşturulan Ön Port Sayısı:', 'Generated Front Ports:')} <strong className="text-white">{currentPorts.length}</strong></span>
         <button
           type="button"
           onClick={handleApplyMatrix}
           className="text-[11px] text-sky-400 hover:text-sky-300 underline"
         >
-          Matrisi Yeniden Uygula
+          {t('Matrisi Yeniden Uygula', 'Re-apply Matrix')}
         </button>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { useProjectPersistence } from '../../src/app/hooks/useProjectPersistence
 import { ResizeRackCommand } from '../../src/core/history/commands/ResizeRackCommand';
 import { useHistoryStore } from '../../src/core/state/historyStore';
 import { DEFAULT_INITIAL_PROJECT, useProjectStore } from '../../src/core/state/projectStore';
+import { useI18nStore } from '../../src/app/i18n';
 
 function PersistenceHarness() {
   const status = useProjectPersistence();
@@ -23,6 +24,7 @@ describe('project tabs', () => {
       clear: () => values.clear()
     } });
     window.localStorage.clear();
+    useI18nStore.getState().setLocale('tr');
     useTabs.setState({ active: 'current', tabs: [{ key: 'current', project: DEFAULT_INITIAL_PROJECT }] });
     useProjectStore.getState().setProject(DEFAULT_INITIAL_PROJECT);
     useHistoryStore.getState().clearHistory();
@@ -81,7 +83,7 @@ describe('project tabs', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ProjectTabs />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close MDF - 42U Ana Veri Merkezi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kapat: MDF - 42U Ana Veri Merkezi' }));
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(useTabs.getState().active).not.toBe('current');

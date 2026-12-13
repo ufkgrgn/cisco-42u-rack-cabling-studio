@@ -24,6 +24,7 @@ import {
   getDevicePortEntries,
   resolveDeviceCatalogItem,
 } from './MobileRackList';
+import { useI18n } from '../i18n';
 
 export interface MobilePortTraceProps {
   selectedDeviceId?: string | null;
@@ -44,30 +45,35 @@ interface DeviceOption {
 
 const TRACE_STATUS_META: Record<
   CircuitTraceStatus,
-  { label: string; badgeClass: string; icon: React.ReactNode }
+  { tr: string; en: string; badgeClass: string; icon: React.ReactNode }
 > = {
   complete: {
-    label: 'Tam Devre',
+    tr: 'Tam Devre',
+    en: 'Complete',
     badgeClass: 'bg-emerald-950/90 text-emerald-300 border-emerald-700',
     icon: <CheckCircle2 className="h-4 w-4 text-emerald-400" />,
   },
   open: {
-    label: 'Açık Uç',
+    tr: 'Açık Uç',
+    en: 'Open End',
     badgeClass: 'bg-amber-950/90 text-amber-300 border-amber-700',
     icon: <AlertTriangle className="h-4 w-4 text-amber-400" />,
   },
   cycle: {
-    label: 'Döngü Algılandı',
+    tr: 'Döngü Algılandı',
+    en: 'Cycle Detected',
     badgeClass: 'bg-rose-950/90 text-rose-300 border-rose-700',
     icon: <XCircle className="h-4 w-4 text-rose-400" />,
   },
   broken: {
-    label: 'Kopuk / Hatalı',
+    tr: 'Kopuk / Hatalı',
+    en: 'Broken / Invalid',
     badgeClass: 'bg-rose-950/90 text-rose-300 border-rose-700',
     icon: <XCircle className="h-4 w-4 text-rose-400" />,
   },
   'not-found': {
-    label: 'Bağlantı Yok',
+    tr: 'Bağlantı Yok',
+    en: 'Not Connected',
     badgeClass: 'bg-gray-900 text-[var(--text-muted)] border-[var(--border-color)]',
     icon: <Activity className="h-4 w-4 text-[var(--text-muted)]" />,
   },
@@ -93,6 +99,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
   selectedFace,
   onSelectEndpoint,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -256,7 +263,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
   const statusMeta = traceResult ? TRACE_STATUS_META[traceResult.status] : null;
 
   return (
-    <section aria-label="Port devre izleme" className="space-y-3">
+    <section aria-label={t('Port devre izleme', 'Port circuit trace')} className="space-y-3">
       {/* Searchable Device & Port Picker */}
       <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-2.5">
         <div className="relative">
@@ -266,8 +273,8 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
           />
           <input
             type="search"
-            aria-label="Cihaz veya etiket ara"
-            placeholder="Cihaz adı, hostname veya varlık etiketi ara..."
+            aria-label={t('Cihaz veya etiket ara', 'Search device or tag')}
+            placeholder={t('Cihaz adı, hostname veya varlık etiketi ara...', 'Search device name, hostname, or asset tag...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#049fd9] focus:outline-none"
@@ -276,17 +283,17 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
 
         <div className="space-y-1">
           <label htmlFor="trace-device-select" className="block text-xs font-medium text-[var(--text-muted)]">
-            Cihaz
+            {t('Cihaz', 'Device')}
           </label>
           <select
             id="trace-device-select"
-            aria-label="İzlenecek cihaz"
+            aria-label={t('İzlenecek cihaz', 'Device to trace')}
             value={activeDeviceOption?.device.instanceId ?? ''}
             onChange={(e) => handleDeviceChange(e.target.value)}
             className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none"
           >
             {filteredDevices.length === 0 ? (
-              <option value="">Eşleşen cihaz yok</option>
+              <option value="">{t('Eşleşen cihaz yok', 'No matching devices')}</option>
             ) : (
               filteredDevices.map(({ rack, device, displayName }) => (
                 <option key={device.instanceId} value={device.instanceId}>
@@ -303,21 +310,21 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
           </label>
           <select
             id="trace-port-select"
-            aria-label="İzlenecek port"
+            aria-label={t('İzlenecek port', 'Port to trace')}
             value={portChoice}
             onChange={(e) => handlePortChange(e.target.value)}
             disabled={devicePorts.length === 0}
             className="w-full min-h-[44px] rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] px-3 text-sm text-[var(--text-primary)] focus:border-[#049fd9] focus:outline-none disabled:opacity-50"
           >
             {devicePorts.length === 0 ? (
-              <option value="">Tanımlı port yok</option>
+              <option value="">{t('Tanımlı port yok', 'No ports defined')}</option>
             ) : (
               devicePorts.map(({ port, face, cable }) => {
                 const value = encodePortChoice(face, port.id);
                 return (
                   <option key={value} value={value}>
                     {port.name} ({port.type.toUpperCase()}
-                    {face === 'rear' ? ' · Arka' : ''}) {cable ? '● Bağlı' : '○ Boş'}
+                    {face === 'rear' ? ` · ${t('Arka', 'Rear')}` : ''}) {cable ? `● ${t('Bağlı', 'Connected')}` : `○ ${t('Boş', 'Free')}`}
                   </option>
                 );
               })
@@ -327,7 +334,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
 
         {connectedQuickPorts.length > 0 && (
           <div className="space-y-1">
-            <span className="block text-xs font-medium text-[var(--text-muted)]">Bağlı Portlar</span>
+            <span className="block text-xs font-medium text-[var(--text-muted)]">{t('Bağlı Portlar', 'Connected Ports')}</span>
             <div className="flex flex-wrap gap-1.5">
               {connectedQuickPorts.slice(0, 8).map(({ port, face }) => {
                 const val = encodePortChoice(face, port.id);
@@ -355,7 +362,7 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
       {/* Trace Result Card */}
       {!traceResult || !statusMeta ? (
         <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-surface)]/70 p-6 text-center text-sm text-[var(--text-muted)]">
-          Devre izlemek için bir cihaz ve port seçin.
+          {t('Devre izlemek için bir cihaz ve port seçin.', 'Select a device and port to trace the circuit.')}
         </div>
       ) : (
         <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-3 space-y-3">
@@ -364,16 +371,16 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
             >
               {statusMeta.icon}
-              <span>{statusMeta.label}</span>
+              <span>{t(statusMeta.tr, statusMeta.en)}</span>
             </span>
 
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[var(--text-muted)]">
-              <span>{traceResult.hops.length} adım</span>
+              <span>{traceResult.hops.length} {t('adım', 'hops')}</span>
               <span className="text-gray-600">·</span>
               <span className="font-bold text-[var(--text-primary)]">{traceResult.totalLengthMeters} m</span>
               {traceResult.isInterRack && (
                 <span className="rounded bg-sky-950 px-2 py-0.5 text-xs font-semibold text-sky-300 border border-sky-700/60">
-                  Kabinler Arası
+                  {t('Kabinler Arası', 'Inter-Rack')}
                 </span>
               )}
             </div>
@@ -381,10 +388,10 @@ export const MobilePortTrace: React.FC<MobilePortTraceProps> = ({
 
           {traceResult.hops.length === 0 ? (
             <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-inset)] p-3 text-sm text-[var(--text-muted)]">
-              {traceResult.stops[0]?.message ?? 'Bu portta bağlı kablo bulunamadı.'}
+              {traceResult.stops[0]?.message ?? t('Bu portta bağlı kablo bulunamadı.', 'No cable connected to this port.')}
             </div>
           ) : (
-            <ol aria-label="Devre izleme adımları" className="space-y-2.5">
+            <ol aria-label={t('Devre izleme adımları', 'Circuit trace steps')} className="space-y-2.5">
               {traceResult.hops.map((hop: CircuitHop, index: number) => {
                 if (hop.type === 'cable') {
                   const cHop: CircuitCableHop = hop;

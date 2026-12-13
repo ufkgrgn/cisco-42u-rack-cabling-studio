@@ -11,6 +11,7 @@ import { WizardStepFrontPorts } from './WizardStepFrontPorts';
 import { WizardStepRearPorts } from './WizardStepRearPorts';
 import { WizardStepPreview } from './WizardStepPreview';
 import { X, ChevronLeft, ChevronRight, Check, HardDriveDownload } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 interface CustomDeviceWizardProps {
   isOpen: boolean;
@@ -52,12 +53,12 @@ const DEFAULT_DRAFT_DEVICE: Partial<DeviceCatalogItem> = {
 };
 
 const STEPS = [
-  { id: 1, title: 'Genel', desc: 'Model & Kimlik' },
-  { id: 2, title: 'Boyutlar', desc: 'U Yüksekliği' },
-  { id: 3, title: 'Güç & Isı', desc: 'Watts & BTU' },
-  { id: 4, title: 'Ön Portlar', desc: '0-96 Port' },
-  { id: 5, title: 'Arka I/O', desc: 'PSU & MGMT' },
-  { id: 6, title: 'Önizleme', desc: 'Doğrulama & Kayıt' }
+  { id: 1, trTitle: 'Genel', enTitle: 'General', trDesc: 'Model & Kimlik', enDesc: 'Model & ID' },
+  { id: 2, trTitle: 'Boyutlar', enTitle: 'Dimensions', trDesc: 'U Yüksekliği', enDesc: 'U Height' },
+  { id: 3, trTitle: 'Güç & Isı', enTitle: 'Power & Heat', trDesc: 'Watt & BTU', enDesc: 'Watts & BTU' },
+  { id: 4, trTitle: 'Ön Portlar', enTitle: 'Front Ports', trDesc: '0-96 Port', enDesc: '0-96 Ports' },
+  { id: 5, trTitle: 'Arka I/O', enTitle: 'Rear I/O', trDesc: 'PSU & MGMT', enDesc: 'PSU & MGMT' },
+  { id: 6, trTitle: 'Önizleme', enTitle: 'Preview', trDesc: 'Doğrulama & Kayıt', enDesc: 'Validate & Save' }
 ];
 
 export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
@@ -65,6 +66,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
   onClose,
   initialDevice
 }) => {
+  const { t } = useI18n();
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [draft, setDraft] = useState<Partial<DeviceCatalogItem>>({
     ...DEFAULT_DRAFT_DEVICE,
@@ -83,19 +85,19 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
   // Validate draft state
   const validationErrors: string[] = [];
   if (!draft.name || draft.name.trim().length === 0) {
-    validationErrors.push('Cihaz model adı boş bırakılamaz.');
+    validationErrors.push(t('Cihaz model adı boş bırakılamaz.', 'Device model name is required.'));
   }
   if (!draft.id || !/^[a-zA-Z0-9_-]+$/.test(draft.id)) {
-    validationErrors.push('Katalog ID geçerli alfasayısal karakterlerden oluşmalıdır.');
+    validationErrors.push(t('Katalog ID geçerli alfasayısal karakterlerden oluşmalıdır.', 'Catalog ID must use valid alphanumeric characters.'));
   }
   if (!draft.u || draft.u < 1 || draft.u > 60) {
-    validationErrors.push('U yüksekliği 1 ile 60 U arasında olmalıdır.');
+    validationErrors.push(t('U yüksekliği 1 ile 60 U arasında olmalıdır.', 'U height must be between 1 and 60U.'));
   }
   if ((draft.ports || []).length > 96) {
-    validationErrors.push('Ön panel port sayısı en fazla 96 olabilir.');
+    validationErrors.push(t('Ön panel port sayısı en fazla 96 olabilir.', 'Front panel port count cannot exceed 96.'));
   }
   if ((draft.rearPorts || []).length > 96) {
-    validationErrors.push('Arka panel port sayısı en fazla 96 olabilir.');
+    validationErrors.push(t('Arka panel port sayısı en fazla 96 olabilir.', 'Rear panel port count cannot exceed 96.'));
   }
 
   const isValid = validationErrors.length === 0;
@@ -173,12 +175,12 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
         <div className="px-5 py-3.5 border-b border-[#334155] flex items-center justify-between bg-[#1e293b]/60">
           <div>
             <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <span>Sıfır-Kod Özel Donanım Sihirbazı</span>
+              <span>{t('Sıfır-Kod Özel Donanım Sihirbazı', 'No-Code Custom Device Wizard')}</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800">
-                F3.3 Wizard
+                {t('F3.3 Sihirbaz', 'F3.3 Wizard')}
               </span>
             </h2>
-            <p className="text-xs text-gray-400">19" EIA-310-D standartlarında özel kabin donanımı oluşturun.</p>
+            <p className="text-xs text-gray-400">{t('19" EIA-310-D standartlarında özel kabin donanımı oluşturun.', 'Create custom rack hardware compliant with 19" EIA-310-D standards.')}</p>
           </div>
           <button
             type="button"
@@ -219,8 +221,8 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
                   {isCompleted ? <Check className="w-3 h-3" /> : s.id}
                 </div>
                 <div className="hidden sm:block">
-                  <div className="text-xs font-semibold leading-none">{s.title}</div>
-                  <div className="text-[9px] text-gray-400 leading-none mt-0.5">{s.desc}</div>
+                  <div className="text-xs font-semibold leading-none">{t(s.trTitle, s.enTitle)}</div>
+                  <div className="text-[9px] text-gray-400 leading-none mt-0.5">{t(s.trDesc, s.enDesc)}</div>
                 </div>
               </button>
             );
@@ -244,7 +246,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
             onClick={onClose}
             className="px-3.5 py-1.5 text-xs text-gray-400 hover:text-white transition"
           >
-            İptal
+            {t('İptal', 'Cancel')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -255,7 +257,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
                 className="px-3.5 py-1.5 rounded bg-[#1f2937] hover:bg-[#374151] text-gray-200 text-xs border border-gray-600 transition flex items-center gap-1"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>Geri</span>
+                <span>{t('Geri', 'Back')}</span>
               </button>
             )}
 
@@ -265,7 +267,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
                 onClick={() => setCurrentStep((prev) => prev + 1)}
                 className="px-4 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow transition flex items-center gap-1"
               >
-                <span>İleri</span>
+                <span>{t('İleri', 'Next')}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             ) : (
@@ -276,7 +278,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
                   onClick={handleSaveOnly}
                   className="px-3.5 py-1.5 rounded bg-[#1f2937] hover:bg-[#374151] text-gray-200 text-xs border border-gray-600 disabled:opacity-50 transition"
                 >
-                  Kataloğa Kaydet
+                  {t('Kataloğa Kaydet', 'Save to Catalog')}
                 </button>
 
                 <button
@@ -286,7 +288,7 @@ export const CustomDeviceWizard: React.FC<CustomDeviceWizardProps> = ({
                   className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <HardDriveDownload className="w-4 h-4" />
-                  <span>Kaydet ve Kabine Tak</span>
+                  <span>{t('Kaydet ve Kabine Tak', 'Save & Mount to Rack')}</span>
                 </button>
               </>
             )}

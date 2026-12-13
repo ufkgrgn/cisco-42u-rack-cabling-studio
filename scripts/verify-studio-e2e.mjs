@@ -164,26 +164,26 @@ async function runDesktopE2E(browser) {
     await page.locator('dialog[open]').waitFor({state:'hidden'});
     await deviceSearch.fill('');
     // Mount a device from catalog
-    const mountBtn = page.locator('[data-device-id] button:has-text("Mount")').first();
+    const mountBtn = page.locator('[data-device-id] button:has-text("Tak")').first();
     await mountBtn.waitFor({ state: 'visible' });
     await mountBtn.click();
 
-    await page.waitForSelector('footer:has-text("Mounted Devices: 1")');
+    await page.waitForSelector('footer:has-text("Takılı Cihazlar: 1")');
 
     // Open Ctrl+K Command Palette and close with Escape
     await page.keyboard.press('Control+k');
-    const paletteDialog = page.locator('[role="dialog"][aria-label="Command Palette"]');
+    const paletteDialog = page.locator('[role="dialog"][aria-label="Komut Paleti"]');
     await paletteDialog.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await paletteDialog.waitFor({ state: 'hidden' });
 
     // Open NetBox YAML modal & import sample Cisco YAML
     await page.getByRole('button', { name: 'NetBox YAML', exact: true }).click();
-    const netboxDialog = page.locator('[role="dialog"][aria-label="Import NetBox Device Type"]');
+    const netboxDialog = page.locator('[role="dialog"][aria-label="NetBox Cihaz Tipi İçe Aktar"]');
     await netboxDialog.waitFor({ state: 'visible' });
-    await netboxDialog.locator('button:has-text("Load Sample")').click();
+    await netboxDialog.locator('button:has-text("Örnek Yükle")').click();
     await netboxDialog.locator('[data-testid="netbox-preview-model"]').waitFor({ state: 'visible' });
-    await netboxDialog.locator('button:has-text("Import Device")').click();
+    await netboxDialog.locator('button:has-text("Cihazı İçe Aktar")').click();
     await netboxDialog.waitFor({ state: 'hidden' });
 
     // Verify imported NetBox device appears in catalog search
@@ -203,100 +203,120 @@ async function runDesktopE2E(browser) {
     await page.waitForSelector('[data-testid="contextual-inspector"]');
     await page.waitForSelector('[data-testid="device-inspector"]');
     const desktopRail = page.getByTestId('desktop-right-rail');
-    const movePanel = page.getByRole('button', { name: 'Move panel', exact: true });
+    const movePanel = page.getByRole('button', { name: 'Paneli taşı', exact: true });
     await movePanel.click();
     await desktopRail.waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.querySelector('[data-testid="desktop-right-rail"]')?.getAttribute('data-dock') === 'left');
     await movePanel.click();
     await page.waitForFunction(() => document.querySelector('[data-testid="desktop-right-rail"]')?.getAttribute('data-dock') === 'right');
 
-    await page.getByRole('button', {name:'Cabling', exact:true}).click();
+    await page.getByRole('button', {name:'Kablolama', exact:true}).click();
+    const railWidth = () => desktopRail.evaluate(el=>el.offsetWidth);
+    const railTab = name => desktopRail.getByRole('button',{name,exact:true});
+    const originalWidth = await railWidth();
+    await railTab('Kablo çizelgesi').click();
+    assert.ok(await railWidth()>originalWidth);
+    const resize = desktopRail.getByRole('separator');
+    await resize.press('ArrowLeft');
+    const manualWidth = await railWidth();
+    await railTab('Özellikler').click();
+    assert.equal(await railWidth(),manualWidth);
+    await resize.press('Home');
+    assert.equal(await railWidth(),originalWidth);
+    const zen = page.locator('.studio-dock').getByLabel('Zen modu',{exact:true});
+    await zen.hover();
+    await page.locator('.canvas-hint kbd').getByText('Z',{exact:true}).waitFor({timeout:3000});
+    await page.keyboard.press('z');
+    await page.locator('.zen-view .studio-dock').waitFor({timeout:3000});
+    assert.equal(await page.locator('.cable-view-modes').isVisible(),false);
+    await page.keyboard.press('z');
+    await page.locator('.cable-view-modes').waitFor({timeout:3000});
     // Run the real camera and wait for rendered tiers, not just button clicks.
     const waitTier = tier => page.locator('.zoom-dock [data-lod="' + tier + '"]').waitFor({timeout:5000});
-    const reset = page.getByLabel('Reset Zoom', {exact:true});
+    const reset = page.getByLabel('Yakınlaştırmayı Sıfırla', {exact:true});
     await reset.click();
     await waitTier('detailed');
-    await page.getByLabel('Zoom Out').click();
+    await page.getByLabel('Uzaklaştır').click();
     await waitTier('standard');
-    for (let i=0;i<5;i++) await page.getByLabel('Zoom Out').click();
+    for (let i=0;i<5;i++) await page.getByLabel('Uzaklaştır').click();
     await waitTier('overview');
-    for (let i=0;i<2;i++) await page.getByLabel('Zoom In').click();
+    for (let i=0;i<2;i++) await page.getByLabel('Yakınlaştır',{exact:true}).click();
     await waitTier('standard');
     await reset.click();
     await waitTier('detailed');
     assert.equal(await reset.innerText(), '100%');
     await page.getByTestId('device-inspector').waitFor({state:'visible'});
     const tool = name => page.getByRole('button',{name,exact:true});
-    await tool('Layers').click();
-    await page.locator('.workspace-panel').getByLabel('Copper').uncheck();
-    await tool('Show all').click();
-    assert.ok(await page.locator('.workspace-panel').getByLabel('Copper').isChecked());
-    await tool('Layers').click();
+    await tool('Katmanlar').click();
+    await page.locator('.workspace-panel').getByLabel('Bakır').uncheck();
+    await tool('Tümünü göster').click();
+    assert.ok(await page.locator('.workspace-panel').getByLabel('Bakır').isChecked());
+    await tool('Katmanlar').click();
     await page.keyboard.down('x');
-    await page.locator('[aria-label="Hold for X-Ray"][aria-pressed=true]').waitFor();
+    await page.locator('[aria-label="X-Ray için basılı tut"][aria-pressed=true]').waitFor();
     await page.keyboard.up('x');
-    await page.locator('[aria-label="Hold for X-Ray"][aria-pressed=false]').waitFor();
-    await tool('Saved views').click();
-    await page.getByLabel('View name').fill('MDF detail');
-    await tool('Save view').click();
-    await tool('Zoom Out').click();
+    await page.locator('[aria-label="X-Ray için basılı tut"][aria-pressed=false]').waitFor();
+    await tool('Kayıtlı görünümler').click();
+    await page.getByLabel('Görünüm adı').fill('MDF detail');
+    await tool('Görünümü kaydet').click();
+    await tool('Uzaklaştır').click();
     await waitTier('standard');
-    await tool('Saved views').click();
+    await tool('Kayıtlı görünümler').click();
     await page.locator('.workspace-panel').getByText('MDF detail',{exact:true}).click();
     await waitTier('detailed');
     assert.equal(await reset.innerText(),'100%');
-    for(let i=0;i<4;i++)await tool('Zoom In').click();
+    for(let i=0;i<4;i++)await tool('Yakınlaştır').click();
     await waitTier('micro');
-    await tool('Schematic').click();
+    await tool('Şematik').click();
     await reset.click();
     await waitTier('detailed');
-    await tool('Bundled').click();
+    await tool('Demet').click();
     await page.locator('.bundle-menu').waitFor();
-    await tool('Realistic').click();
-    await page.getByLabel('Cable opacity').fill('35');
-    await page.getByRole('button', {name:'Analysis', exact:true}).click();
-    await page.getByLabel('Analysis map').waitFor();
+    await tool('Gerçekçi').click();
+    await page.getByLabel('Kablo opaklığı').fill('35');
+    await page.getByRole('button', {name:'Analiz', exact:true}).click();
+    await page.getByLabel('Analiz haritası').waitFor();
     const review = page.locator('.design-review');
-    await review.getByText('Design review · All racks').waitFor();
-    await review.getByText('Bill of materials', {exact:false}).click();
+    await review.getByText('Tasarım incelemesi · Tüm kabinler').waitFor();
+    await review.getByText('Malzeme listesi', {exact:false}).click();
     const bom = page.waitForEvent('download');
-    await review.getByText('Export BOM · CSV').click();
+    await review.getByText('BOM Dışa Aktar · CSV').click();
     assert.equal((await bom).suggestedFilename(),'rack-studio-bom.csv');
-    await review.getByText('Bill of materials', {exact:false}).click();
-    await page.getByLabel('Analysis map').selectOption('vlan');
+    await review.getByText('Malzeme listesi', {exact:false}).click();
+    await page.getByLabel('Analiz haritası').selectOption('vlan');
     await page.getByTestId('engineering-settings').waitFor();
-    await page.getByLabel('Analysis map').selectOption('poe');
+    await page.getByLabel('Analiz haritası').selectOption('poe');
     const panel=page.getByTestId('engineering-settings');
     await panel.locator('input[name=weight]').fill('6.25');
-    await tool('Apply device settings').click();
-    await panel.getByText('Saved to project').waitFor();
+    await tool('Cihaz ayarlarını uygula').click();
+    await panel.getByText('Projeye kaydedildi').waitFor();
     await page.keyboard.press('Control+z');
     assert.notEqual(await panel.locator('input[name=weight]').inputValue(),'6.25');
     await page.keyboard.press('Control+y');
     assert.equal(await panel.locator('input[name=weight]').inputValue(),'6.25');
-    await page.getByRole('button', {name:'Layout', exact:true}).click();
-    await tool('Focus mode').click();
-    await page.getByRole('button', { name: 'Focus mode', pressed: true }).click();
-    await page.getByRole('button', { name: 'Focus mode', pressed: false }).waitFor();
+    await page.getByRole('button', {name:'Yerleşim', exact:true}).click();
+    await tool('Odak modu').click();
+    await page.getByRole('button', { name: 'Odak modu', pressed: true }).click();
+    await page.getByRole('button', { name: 'Odak modu', pressed: false }).waitFor();
 
     // Fit the single rack so its empty middle units are at the center of the canvas.
-    await page.getByLabel('Fit to Screen').click();
+    await page.getByLabel('Ekrana Sığdır').click();
     const canvas = page.getByTestId('studio-canvas');
     const { width, height } = await canvas.boundingBox();
     const center = { x: width / 2, y: height / 2 };
     await page.keyboard.press('Control+c');
     await page.keyboard.press('Control+v');
     await canvas.click({ position: center });
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 2' }).waitFor();
     await page.keyboard.press('Control+z');
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 1' }).waitFor();
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 1' }).waitFor();
 
-    await tool('Measure distance').click();
+    await tool('Mesafe ölç').click();
     await canvas.click({ position: center });
     await canvas.click({ position: { x: center.x, y: center.y + 100 } });
     await page.locator('.cad-ruler').getByText(/\d+(?:\.\d+)?\s*mm/).waitFor();
-    await page.getByRole('button', { name: 'Measure distance', pressed: true }).click();
-    await page.getByRole('button', { name: 'Measure distance', pressed: false }).waitFor();
+    await page.getByRole('button', { name: 'Mesafe ölç', pressed: true }).click();
+    await page.getByRole('button', { name: 'Mesafe ölç', pressed: false }).waitFor();
 
     // Toggle 3D Viewport in Desktop and verify lazy 3D UI/controls mount cleanly alongside Inspector
     await page.click('[data-testid="toolbar-mode-3d"]');
@@ -308,11 +328,11 @@ async function runDesktopE2E(browser) {
     await page.click('[data-testid="viewer3d-preset-front"]');
 
     // Switch back to 2D Viewport cleanly
-    const presentation = page.getByLabel('Presentation mode');
+    const presentation = page.getByLabel('Sunum modu');
     await presentation.click();
     assert.equal(await presentation.getAttribute('aria-pressed'), 'true');
     await page.keyboard.press('Escape');
-    await page.locator('[aria-label="Presentation mode"][aria-pressed="false"]').waitFor();
+    await page.locator('[aria-label="Sunum modu"][aria-pressed="false"]').waitFor();
     await page.click('[data-testid="toolbar-mode-2d"]');
     await page.waitForSelector('[data-testid="studio-viewport"][data-engine-status="ready"]', {
       timeout: 15_000,
@@ -324,44 +344,44 @@ async function runDesktopE2E(browser) {
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(legacyFixture)),
     });
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
-    await page.getByText('Saved on this device', { exact: true }).waitFor();
-    const projects = page.getByRole('tablist', { name: 'Open projects' });
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 2' }).waitFor();
+    await page.getByText('Bu cihazda kaydedildi', { exact: true }).waitFor();
+    const projects = page.getByRole('tablist', { name: 'Açık projeler' });
     await projects.getByRole('tab', { selected: false }).click();
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 1' }).waitFor();
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 1' }).waitFor();
     await projects.getByRole('tab', { selected: false }).click();
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
-    await page.getByText('Saved on this device', { exact: true }).waitFor();
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 2' }).waitFor();
+    await page.getByText('Bu cihazda kaydedildi', { exact: true }).waitFor();
     await page.getByTestId('toolbar-mode-topology').click();
-    await page.getByLabel('Topology canvas').waitFor();
-    await page.getByLabel('Topology type').selectOption('logical');
-    await page.getByLabel('Topology type').selectOption('physical');
-    await page.getByLabel('Link layer').selectOption('speed');
+    await page.getByLabel('Topoloji tuvali').waitFor();
+    await page.getByLabel('Topoloji türü').selectOption('logical');
+    await page.getByLabel('Topoloji türü').selectOption('physical');
+    await page.getByLabel('Bağlantı katmanı').selectOption('speed');
     await page.locator('.plan-row').first().click();
     await page.locator('.plan-info button').filter({hasText:' · '}).first().click();
-    await page.getByLabel('Allowed VLANs').fill('10,20');
-    await page.getByText('Apply link settings',{exact:true}).click();
-    await page.getByLabel('VLAN filter').selectOption('20');
+    await page.getByLabel('İzinli VLAN’lar').fill('10,20');
+    await page.getByText('Bağlantı ayarlarını uygula',{exact:true}).click();
+    await page.getByLabel('VLAN filtresi').selectOption('20');
     await page.getByTestId('toolbar-mode-floor').click();
     await page.locator('.plan-row').first().click();
     const xField=page.getByLabel('X (mm)',{exact:true});
     await xField.fill('1500');
-    await page.getByRole('button',{name:'Apply',exact:true}).click();
-    await page.getByRole('button',{name:'Rotate',exact:true}).click();
+    await page.getByRole('button',{name:'Uygula',exact:true}).click();
+    await page.getByRole('button',{name:'Döndür',exact:true}).click();
     await page.locator('.plan-info').getByText(/90°/).waitFor();
-    await page.getByLabel('Undo',{exact:true}).click();
+    await page.getByLabel('Geri Al',{exact:true}).click();
     await page.locator('.plan-info').getByText(/· 0°/).waitFor();
     assert.equal(await xField.inputValue(),'1500');
-    await page.getByText('Open in 2D',{exact:true}).click();
+    await page.getByText('2D görünümünde aç',{exact:true}).click();
     await page.locator('[data-engine-status="ready"]').waitFor();
-    await page.getByText('Saved on this device', { exact: true }).waitFor();
+    await page.getByText('Bu cihazda kaydedildi', { exact: true }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByTestId('toolbar-mode-floor').click();
     await page.locator('.plan-row').first().click();
     assert.equal(await xField.inputValue(),'1500');
     await page.getByTestId('toolbar-mode-2d').click();
-    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
-    await page.getByText('Saved on this device', { exact: true }).waitFor();
+    await page.locator('footer').filter({ hasText: 'Takılı Cihazlar: 2' }).waitFor();
+    await page.getByText('Bu cihazda kaydedildi', { exact: true }).waitFor();
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -398,7 +418,7 @@ async function runTabletE2E(browser) {
     await page.click('[data-testid="tablet-toggle-left-drawer"]');
     await page.waitForSelector('[data-testid="tablet-left-drawer"]');
     await page.waitForSelector('[data-testid="tablet-drawer-backdrop"]');
-    await page.click('button[aria-label="Close left drawer"]');
+    await page.click('button[aria-label="Sol çekmeceyi kapat"]');
     await page.locator('[data-testid="tablet-left-drawer"]').waitFor({ state: 'hidden' });
 
     // Open right Inspector drawer, then close via backdrop

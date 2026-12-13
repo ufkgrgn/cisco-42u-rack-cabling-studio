@@ -11,6 +11,7 @@ import { CatalogBrowser } from './catalog/CatalogBrowser';
 import { CustomDeviceWizard } from './wizard/CustomDeviceWizard';
 import { ContextualInspector } from './inspector/ContextualInspector';
 import { VirtualizedCableSchedule } from './schedule/VirtualizedCableSchedule';
+import { tx, useI18n } from '../i18n';
 
 export type SidebarTab = 'catalog' | 'wizard' | 'schedule' | 'inspector';
 
@@ -26,6 +27,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   className = '', catalogOnly = false,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const { executeCommand } = useHistoryStore();
   const [mountNotice, setMountNotice] = useState<string | null>(null);
@@ -93,7 +95,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         setTimeout(() => setMountNotice(null), 4000);
       }
     } else {
-      const msg = `No free ${uHeight}U slot available in ${activeRack.name}`;
+      const msg = tx(
+        `${activeRack.name} kabininde boş ${uHeight}U yuvası yok`,
+        `No free ${uHeight}U slot available in ${activeRack.name}`
+      );
       setMountNotice(msg);
       setTimeout(() => setMountNotice((prev) => (prev === msg ? null : prev)), 4000);
     }
@@ -112,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {engineeringSummary && (
       <div
         role="tablist"
-        aria-label="Sidebar sections"
+        aria-label={t('Kenar çubuğu bölümleri', 'Sidebar sections')}
         className="flex border-b shrink-0"
         style={{
           borderColor: 'var(--border-color)',
@@ -142,7 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <Box className="w-3.5 h-3.5" />
-          <span>Catalog</span>
+          <span>{t('Katalog', 'Catalog')}</span>
         </button>
 
         <button
@@ -159,7 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <Cable className="w-3.5 h-3.5" />
-          <span>Cables</span>
+          <span>{t('Kablolar', 'Cables')}</span>
           {project.cables.length > 0 && (
             <span
               className="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
@@ -187,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <Settings className="w-3.5 h-3.5" />
-          <span>Details</span>
+          <span>{t('Detaylar', 'Details')}</span>
           {engineeringSummary.total > 0 && (
             <span
               data-testid="sidebar-issues-badge"

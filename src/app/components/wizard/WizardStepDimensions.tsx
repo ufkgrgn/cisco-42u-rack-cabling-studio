@@ -1,5 +1,6 @@
 import React from 'react';
 import { DeviceCatalogItem } from '../../../core/types';
+import { useI18n } from '../../i18n';
 
 interface WizardStepDimensionsProps {
   device: Partial<DeviceCatalogItem>;
@@ -7,6 +8,7 @@ interface WizardStepDimensionsProps {
 }
 
 export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ device, onChange }) => {
+  const { t } = useI18n();
   const currentU = Math.max(1, Math.min(60, device.u || 1));
   const depthMm = device.depthMm || 400;
   const weightKg = device.weightKg || 5.0;
@@ -17,8 +19,8 @@ export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ devi
   return (
     <div className="space-y-4">
       <div className="border-b border-gray-700/60 pb-2">
-        <h3 className="text-sm font-semibold text-white">Adım 2: Fiziksel Boyutlar & Kabin Alanı</h3>
-        <p className="text-xs text-gray-400">EIA-310-D standardına uygun U yüksekliğini ve şasi derinliğini belirleyin.</p>
+        <h3 className="text-sm font-semibold text-white">{t('Adım 2: Fiziksel Boyutlar & Kabin Alanı', 'Step 2: Physical Dimensions & Rack Space')}</h3>
+        <p className="text-xs text-gray-400">{t('EIA-310-D standardına uygun U yüksekliğini ve şasi derinliğini belirleyin.', 'Specify U height and chassis depth per EIA-310-D standard.')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -26,7 +28,7 @@ export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ devi
         <div className="col-span-2 bg-[#161f30] p-3 rounded-lg border border-[#232f45]">
           <div className="flex items-center justify-between mb-2">
             <label htmlFor="u-height" className="text-xs font-semibold text-sky-400">
-              Yükseklik (U) <span className="text-red-400">*</span>
+              {t('Yükseklik (U)', 'Height (U)')} <span className="text-red-400">*</span>
             </label>
             <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">
               {currentU} U ({mmHeight} mm / {inchHeight}")
@@ -78,7 +80,7 @@ export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ devi
         {/* Chassis Depth */}
         <div>
           <label htmlFor="depth-mm" className="block text-xs font-medium text-gray-300 mb-1">
-            Şasi Derinliği (mm)
+            {t('Şasi Derinliği (mm)', 'Chassis Depth (mm)')}
           </label>
           <div className="relative">
             <input
@@ -92,13 +94,13 @@ export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ devi
             />
             <span className="absolute right-3 top-1.5 text-[10px] text-gray-500 font-mono">mm</span>
           </div>
-          <p className="text-[10px] text-gray-500 mt-1">Standart anahtar: ~400mm, Derin sunucu: ~750mm</p>
+          <p className="text-[10px] text-gray-500 mt-1">{t('Standart anahtar: ~400mm, Derin sunucu: ~750mm', 'Standard switch: ~400mm, Deep server: ~750mm')}</p>
         </div>
 
         {/* Physical Weight */}
         <div>
           <label htmlFor="weight-kg" className="block text-xs font-medium text-gray-300 mb-1">
-            Toplam Ağırlık (kg)
+            {t('Toplam Ağırlık (kg)', 'Total Weight (kg)')}
           </label>
           <div className="relative">
             <input
@@ -113,7 +115,7 @@ export const WizardStepDimensions: React.FC<WizardStepDimensionsProps> = ({ devi
             />
             <span className="absolute right-3 top-1.5 text-[10px] text-gray-500 font-mono">kg</span>
           </div>
-          <p className="text-[10px] text-gray-500 mt-1">Kabin statik yük taşıma kapasitesi hesaplamalarında kullanılır.</p>
+          <p className="text-[10px] text-gray-500 mt-1">{t('Kabin statik yük taşıma kapasitesi hesaplamalarında kullanılır.', 'Used in rack static load capacity calculations.')}</p>
         </div>
       </div>
     </div>

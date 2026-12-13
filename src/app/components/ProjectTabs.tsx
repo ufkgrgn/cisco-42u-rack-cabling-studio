@@ -7,6 +7,7 @@ import {useHistoryStore,type HistoryState} from '../../core/state/historyStore';
 import {syncCustomCatalog} from '../../core/catalog/catalogRegistry';
 import type {ProjectV3} from '../../core/persistence/schemas';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
+import {tx,useI18n} from '../i18n';
 
 type Tab={key:string;project:ProjectV3;history?:HistoryState};
 type Workspace={active:string;tabs:Tab[]};
@@ -40,12 +41,14 @@ export function openProjectTab(project:ProjectV3){
 }
 
 export function NewProject(){
+  const { t } = useI18n();
   const count=useTabs(s=>s.tabs.length);
-  return <button aria-label="New project" title="New project" onClick={()=>openProjectTab({...DEFAULT_INITIAL_PROJECT,id:crypto.randomUUID(),name:'Untitled '+(count+1),
+  return <button aria-label={t('Yeni proje', 'New project')} title={t('Yeni proje', 'New project')} onClick={()=>openProjectTab({...DEFAULT_INITIAL_PROJECT,id:crypto.randomUUID(),name:tx('İsimsiz ', 'Untitled ')+(count+1),
     metadata:{...DEFAULT_INITIAL_PROJECT.metadata,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}})}><FilePlus2/></button>;
 }
 
 export function ProjectTabs(){
+  const { t } = useI18n();
   const {tabs,active}=useTabs();
   const name=useProjectStore(s=>s.project.name);
   const strip=useRef<HTMLDivElement>(null);
@@ -54,14 +57,17 @@ export function ProjectTabs(){
     current?.scrollIntoView?.({inline:'nearest',block:'nearest'});
   },[active]);
   if(tabs.length===1)return null;
-  return <div ref={strip} className="project-strip" role="tablist" aria-label="Open projects">
+  return <div ref={strip} className="project-strip" role="tablist" aria-label={t('Açık projeler', 'Open projects')}>
     {tabs.map((tab,i)=>{
       const selected=tab.key===active;
       const title=selected?name:tab.project.name;
       return <div key={tab.key} className="project-chip" data-current={selected}>
         <button role="tab" aria-selected={selected} title={title} onClick={()=>!selected&&activate(tab,tabs)}>{title}</button>
-        <button aria-label={'Close '+title} onClick={()=>{
-          if(!window.confirm('Close '+title+' and remove its local workspace copy? Export a file first to keep it.'))return;
+        <button aria-label={t('Kapat: ', 'Close ') + title} onClick={()=>{
+          if(!window.confirm(t(
+            `${title} kapatılsın ve yerel çalışma alanı kopyası silinsin mi? Saklamak için önce dosyayı dışa aktarın.`,
+            `Close ${title} and remove its local workspace copy? Export a file first to keep it.`
+          )))return;
           const rest=tabs.filter(t=>t!==tab);
           if(selected)activate(rest[Math.max(0,i-1)]!,rest);
           else useTabs.setState({tabs:rest});

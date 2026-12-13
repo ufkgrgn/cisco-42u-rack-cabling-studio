@@ -1,5 +1,6 @@
 import React from 'react';
 import { DeviceCatalogItem, PortDefinition } from '../../../core/types';
+import { useI18n } from '../../i18n';
 
 interface FaceplatePreviewProps {
   device: Partial<DeviceCatalogItem>;
@@ -28,6 +29,7 @@ export const FaceplatePreview: React.FC<FaceplatePreviewProps> = ({
   onToggleFace,
   interactive = true
 }) => {
+  const { t } = useI18n();
   const u = Math.max(1, Math.min(60, device.u || 1));
   const chassisHeight = u * 32;
   const totalWidth = 528; // 24px left ear + 480px chassis + 24px right ear
@@ -49,9 +51,9 @@ export const FaceplatePreview: React.FC<FaceplatePreviewProps> = ({
             onClick={onToggleFace}
             className="text-[11px] px-2 py-0.5 rounded bg-[#1f2937] hover:bg-[#374151] text-sky-400 border border-sky-400/30 transition flex items-center gap-1"
           >
-            <span>Görünüm:</span>
-            <strong className="uppercase">{viewFace === 'front' ? 'Ön Yüz (Front)' : 'Arka Yüz (Rear)'}</strong>
-            <span className="text-[10px] text-gray-400">↻ Çevir</span>
+            <span>{t('Görünüm:', 'View:')}</span>
+            <strong className="uppercase">{viewFace === 'front' ? t('Ön Yüz', 'Front') : t('Arka Yüz', 'Rear')}</strong>
+            <span className="text-[10px] text-gray-400">↻ {t('Çevir', 'Flip')}</span>
           </button>
         </div>
       )}

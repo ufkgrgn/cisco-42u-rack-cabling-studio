@@ -8,6 +8,7 @@ import { useProjectStore } from '../../src/core/state/projectStore';
 import { useSelectionStore } from '../../src/core/state/selectionStore';
 import { exportProjectToLegacyV1Json } from '../../src/core/persistence/export-import';
 import { THEME_STORAGE_KEY } from '../../src/app/hooks/useTheme';
+import { useI18nStore } from '../../src/app/i18n';
 
 vi.mock('../../src/engine/canvas/PixiCanvas', () => {
   class MockPixiCanvas {
@@ -198,6 +199,7 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
 
   beforeEach(() => {
     ensureMemoryLocalStorage().clear();
+    useI18nStore.getState().setLocale('tr');
     localStorage.setItem(THEME_STORAGE_KEY, 'dark');
     document.documentElement.setAttribute('data-theme', 'dark');
     useProjectStore.getState().reset();
@@ -234,23 +236,31 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
     expect(screen.getByTestId('catalog-drawer')).toBeInTheDocument();
     fireEvent.keyDown(window, {key:'Escape'});
     expect(screen.queryByTestId('catalog-drawer')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name:'Analysis'}));
-    expect(screen.getByText(/Device power/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name:'Cabling'}));
-    expect(screen.getByLabelText('Cable opacity')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name:'Analiz'}));
+    expect(screen.getByText(/Cihaz gücü/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name:'Kablolama'}));
+    expect(screen.getByLabelText('Kablo opaklığı')).toBeInTheDocument();
     // Open CommandPalette with Ctrl+K
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    expect(await screen.findByRole('dialog', { name: 'Command Palette' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Komut Paleti' })).toBeInTheDocument();
 
+    const search=screen.getByRole('combobox',{name:/Komut, kabin/});
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search,{target:{value:'yogunluk'}});
+    expect(search.getAttribute('aria-activedescendant')).toBe('cmd-opt-cmd-density');
+    fireEvent.change(search,{target:{value:'kat plani'}});
+    expect(search.getAttribute('aria-activedescendant')).toBe('cmd-opt-view-floor');
+    fireEvent.keyDown(search,{key:'Tab'});
+    expect(document.activeElement).toBe(screen.getByLabelText('Komut paletini kapat'));
     // Close CommandPalette with Escape
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Komut Paleti' })).not.toBeInTheDocument();
     });
 
     // Open NetBoxImportModal from Header button
     fireEvent.click(screen.getByTestId('header-netbox-import-btn'));
-    expect(await screen.findByRole('dialog', { name: 'Import NetBox Device Type' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'NetBox Cihaz Tipi İçe Aktar' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
   });
 
@@ -384,9 +394,9 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
       });
     });
     const pendingBanner = await screen.findByTestId('cabling-pending-banner');
-    expect(pendingBanner).toHaveTextContent('Connecting from Gi1/0/1');
+    expect(pendingBanner).toHaveTextContent('Bağlantı kaynağı: Gi1/0/1');
 
-    fireEvent.click(within(pendingBanner).getByRole('button', { name: 'Cancel cable connection' }));
+    fireEvent.click(within(pendingBanner).getByRole('button', { name: 'Kablo bağlantısını iptal et' }));
     expect(screen.queryByTestId('cabling-pending-banner')).not.toBeInTheDocument();
 
     act(() => {
@@ -452,8 +462,8 @@ describe('Phase 3 Wave 2: App Shells & UI Integration', () => {
 
     // Switch back to 2D via CommandPalette
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    const toggleViewOption = within(palette).getByText('Toggle 2D / 3D View');
+    const palette = await screen.findByRole('dialog', { name: 'Komut Paleti' });
+    const toggleViewOption = within(palette).getByText('2D / 3D Görünüm Değiştir');
     fireEvent.click(toggleViewOption);
 
     expect(await screen.findByTestId('studio-viewport')).toBeInTheDocument();

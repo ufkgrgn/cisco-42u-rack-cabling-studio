@@ -16,6 +16,7 @@ import type { RackModel } from '../../core/types';
 import { engineBridge } from '../../engine/bridge/EngineBridge';
 import { computeRackWorldRect, RACK_STRIDE_PX } from '../../engine/spatial/worldGeometry';
 import type { ViewportTier } from '../hooks/useViewportTier';
+import { tx, useI18n } from '../i18n';
 
 export type StudioMode = 'layout' | 'cabling' | 'analysis';
 export interface ToolbarProps {
@@ -49,6 +50,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   renderMode = '2d',
   onChangeRenderMode,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
   const { executeCommand } = useHistoryStore();
@@ -95,7 +97,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
     const newRack: RackModel = {
       id,
-      name: `Rack ${num} (42U)`,
+      name: `${tx('Kabin', 'Rack')} ${num} (42U)`,
       totalU: 42,
       widthMm: 600,
       depthMm: 1000,
@@ -126,7 +128,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
     const check = canResizeRack(activeRack, newTotalU);
     if (!check.allowed) {
-      setResizeWarning(check.message || `Cannot shrink below U${check.maxOccupiedU}`);
+      setResizeWarning(
+        check.message ||
+          tx(`U${check.maxOccupiedU} altına küçültülemez`, `Cannot shrink below U${check.maxOccupiedU}`)
+      );
       setTimeout(() => setResizeWarning(null), 4000);
       return;
     }
@@ -153,31 +158,34 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   return (
     <div className="studio-tools">
       {viewportTier === 'tablet' && (
-        <button data-testid="tablet-toggle-left-drawer" aria-label="Toggle Catalog Drawer"
+        <button data-testid="tablet-toggle-left-drawer" aria-label={t('Katalog Çekmecesini Aç/Kapat', 'Toggle Catalog Drawer')}
           aria-expanded={isLeftDrawerOpen} onClick={onToggleLeftDrawer}><PanelLeft /></button>
       )}
       {renderMode === '2d' && (
-        <div className="mode-tabs" role="group" aria-label="Workspace">
-          {([['layout', 'Layout', LayoutGrid], ['cabling', 'Cabling', Cable], ['analysis', 'Analysis', ChartNoAxesCombined]] as const)
-            .map(([id, title, Icon]) => (
-              <button key={id} title={title} aria-label={title} aria-pressed={mode === id}
-                onClick={() => onMode?.(id)}><Icon /><span>{title}</span></button>
-            ))}
+        <div className="mode-tabs" role="group" aria-label={t('Çalışma Alanı', 'Workspace')}>
+          {([
+            ['layout', t('Yerleşim', 'Layout'), LayoutGrid],
+            ['cabling', t('Kablolama', 'Cabling'), Cable],
+            ['analysis', t('Analiz', 'Analysis'), ChartNoAxesCombined],
+          ] as const).map(([id, title, Icon]) => (
+            <button key={id} title={title} aria-label={title} aria-pressed={mode === id}
+              onClick={() => onMode?.(id)}><Icon /><span>{title}</span></button>
+          ))}
         </div>
       )}
       <div className="rack-tools">
         <Server style={{ color: 'var(--accent)' }}/>
-        <select aria-label="Active Rack" data-testid="toolbar-rack-select" value={activeRack?.id ?? ''} onChange={handleSelectRack}>
+        <select aria-label={t('Aktif Kabin', 'Active Rack')} data-testid="toolbar-rack-select" value={activeRack?.id ?? ''} onChange={handleSelectRack}>
           {project.racks.map(rack => <option key={rack.id} value={rack.id}>{rack.name}</option>)}
         </select>
         {renderMode === '2d' && <>
-          <button data-testid="toolbar-new-rack-btn" onClick={handleAddRack} title="Add New 42U Rack" aria-label="Add New 42U Rack"><Plus /></button>
+          <button data-testid="toolbar-new-rack-btn" onClick={handleAddRack} title={t('Yeni 42U Kabin Ekle', 'Add New 42U Rack')} aria-label={t('Yeni 42U Kabin Ekle', 'Add New 42U Rack')}><Plus /></button>
           <details>
-            <summary title="Rack height"><Layers />{activeRack?.totalU}U</summary>
+            <summary title={t('Kabin yüksekliği', 'Rack height')}><Layers />{activeRack?.totalU}U</summary>
             <div className="rack-height">
-              <strong>Rack height</strong>
+              <strong>{t('Kabin yüksekliği', 'Rack height')}</strong>
               <select
-                aria-label="Rack Height Preset"
+                aria-label={t('Kabin Yükseklik Ön Ayarı', 'Rack Height Preset')}
                 value={activeRack?.totalU || 42}
                 onChange={handleSelectHeight}
                 className="border rounded px-2 py-0.5 text-xs focus:outline-none"
@@ -186,7 +194,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   borderColor: 'var(--border-color)',
                   color: 'var(--text-primary)',
                 }}
-                title="Select Rack Height preset"
+                title={t('Kabin yükseklik ön ayarı seçin', 'Select Rack Height preset')}
               >
                 {[12, 18, 24, 36, 42, 45, 48, 52, 60].map((u) => (
                   <option key={u} value={u}>
@@ -194,13 +202,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </option>
                 ))}
                 {activeRack && ![12, 18, 24, 36, 42, 45, 48, 52, 60].includes(activeRack.totalU) && (
-                  <option value={activeRack.totalU}>{activeRack.totalU}U (Custom)</option>
+                  <option value={activeRack.totalU}>{activeRack.totalU}U ({t('Özel', 'Custom')})</option>
                 )}
               </select>
 
               <input
                 type="number"
-                aria-label="Custom Rack Height (1-60U)"
+                aria-label={t('Özel Kabin Yüksekliği (1-60U)', 'Custom Rack Height (1-60U)')}
                 min={1}
                 max={60}
                 placeholder="1-60"
@@ -213,7 +221,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   borderColor: 'var(--border-color)',
                   color: 'var(--text-primary)',
                 }}
-                title="Enter custom rack height (1-60U) and press Enter"
+                title={t('Özel kabin yüksekliği girin (1-60U) ve Enter tuşuna basın', 'Enter custom rack height (1-60U) and press Enter')}
               />
 
               {resizeWarning && (
@@ -237,17 +245,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </div>
       {renderMode === '2d' && <div className="studio-segment">
         {(['front','rear'] as const).map(face =>
-          <button key={face} onClick={() => handleFaceToggle(face)} aria-pressed={activeFace === face} className="capitalize">{face}</button>)}
+          <button key={face} onClick={() => handleFaceToggle(face)} aria-pressed={activeFace === face}>
+            {face === 'front' ? t('Ön', 'Front') : t('Arka', 'Rear')}
+          </button>)}
       </div>}
-      <div className="studio-segment" role="group" aria-label="Viewport Mode">
+      <div className="studio-segment" role="group" aria-label={t('Görünüm Modu', 'Viewport Mode')}>
         {(['2d','topology','floor','3d'] as const).map(view =>
           <button key={view} data-testid={'toolbar-mode-' + view} aria-pressed={renderMode === view}
-            aria-label={view==='topology'?'Topology':view==='floor'?'Floor plan':view.toUpperCase()}
-            title={view==='topology'?'Topology':view==='floor'?'Floor plan':view.toUpperCase()}
-            onClick={() => onChangeRenderMode?.(view)}>{view==='topology'?<><Network/><span>Topology</span></>:view==='floor'?<><FloorIcon/><span>Floor plan</span></>:view.toUpperCase()}</button>)}
+            aria-label={view==='topology'?t('Topoloji', 'Topology'):view==='floor'?t('Kat planı', 'Floor plan'):view.toUpperCase()}
+            title={view==='topology'?t('Topoloji', 'Topology'):view==='floor'?t('Kat planı', 'Floor plan'):view.toUpperCase()}
+            onClick={() => onChangeRenderMode?.(view)}>{view==='topology'?<><Network/><span>{t('Topoloji', 'Topology')}</span></>:view==='floor'?<><FloorIcon/><span>{t('Kat planı', 'Floor plan')}</span></>:view.toUpperCase()}</button>)}
       </div>
       {viewportTier === 'tablet' && (
-        <button data-testid="tablet-toggle-right-drawer" aria-label="Toggle Inspector Drawer"
+        <button data-testid="tablet-toggle-right-drawer" aria-label={t('Denetçi Çekmecesini Aç/Kapat', 'Toggle Inspector Drawer')}
           aria-expanded={isRightDrawerOpen} onClick={onToggleRightDrawer}><PanelRight /></button>
       )}
     </div>

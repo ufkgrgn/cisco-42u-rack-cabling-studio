@@ -12,6 +12,7 @@ import { VirtualizedCableSchedule } from '../components/schedule/VirtualizedCabl
 import type { ThemeName } from '../hooks/useTheme';
 import type { ViewportTier } from '../hooks/useViewportTier';
 import type { PersistenceStatus } from '../hooks/useProjectPersistence';
+import { useI18n } from '../i18n';
 
 const LazyPlans=lazy(()=>import('../plans/Plans'));
 const LazyViewport3D = lazy(async () => {
@@ -52,7 +53,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
   onChangeRenderMode,
   persistenceStatus = 'opening',
 }) => {
-  const panel=usePanelDock('Inspector');
+  const { t } = useI18n();
   const library=usePanelDock('Library');
   const [mode, setMode] = useState<StudioMode>('layout');
   const [metrics, setMetrics] = useState(false);
@@ -66,6 +67,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
   const [inspectorHost,setHost]=useState<HTMLDivElement|null>(null);
   const activeRenderMode = renderMode ?? internalRenderMode;
   const plan=activeRenderMode==='topology'||activeRenderMode==='floor';
+  const panel=usePanelDock('Inspector',rightRailTab==='schedule'?364:plan||mode==='analysis'?344:288);
   const handleRenderModeChange = onChangeRenderMode ?? setInternalRenderMode;
 
   // Close open drawers on breakpoint changes.
@@ -135,28 +137,28 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
       {/* Main Studio Body */}
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden relative">
         {tier === 'desktop' && <>
-          <nav className="tool-rail" aria-label="Studio tools" data-testid="studio-sidebar">
+          <nav className="tool-rail" aria-label={t('Stüdyo araçları', 'Studio tools')} data-testid="studio-sidebar">
             <NewProject/>
-            <button title="Hardware library" aria-label="Hardware library" data-testid="sidebar-tab-catalog"
+            <button title={t('Donanım kütüphanesi', 'Hardware library')} aria-label={t('Donanım kütüphanesi', 'Hardware library')} data-testid="sidebar-tab-catalog"
               aria-expanded={isLeftDrawerOpen} onClick={() => { setSidebarTab('catalog'); handleToggleLeftDrawer(); }}>
               <CircuitBoard />
             </button>
-            <button title="Search (Ctrl+K)" aria-label="Search" onClick={onOpenCommandPalette}><Search /></button>
-            <button title="Custom device" aria-label="Custom device" onClick={() => { setSidebarTab('wizard'); setIsLeftDrawerOpen(true); }}><PackagePlus /></button>
+            <button title={t('Ara (Ctrl+K)', 'Search (Ctrl+K)')} aria-label={t('Ara', 'Search')} onClick={onOpenCommandPalette}><Search /></button>
+            <button title={t('Özel cihaz', 'Custom device')} aria-label={t('Özel cihaz', 'Custom device')} onClick={() => { setSidebarTab('wizard'); setIsLeftDrawerOpen(true); }}><PackagePlus /></button>
             <button title="NetBox YAML" aria-label="NetBox YAML" onClick={onOpenNetBoxImport}><FileInput /></button>
             <hr />
             {(['schedule', 'inspector'] as const).map(tab =>
-              <button key={tab} title={tab === 'schedule' ? 'Cable schedule' : 'Inspector'} aria-label={tab}
+              <button key={tab} title={tab === 'schedule' ? t('Kablo çizelgesi', 'Cable schedule') : t('Denetçi', 'Inspector')} aria-label={tab === 'schedule' ? t('Kablo çizelgesi', 'Cable schedule') : t('Denetçi', 'Inspector')}
                 data-testid={'sidebar-tab-' + tab} aria-pressed={rightRailTab === tab}
                 onClick={() => { setIsLeftDrawerOpen(false); setRightRailTab(tab); }}>
                 {tab === 'schedule' ? <Cable /> : <SlidersHorizontal />}
               </button>)}
-            {activeRenderMode === '2d' && <button className="mt-auto" title="Performance metrics" aria-label="Performance metrics"
+            {activeRenderMode === '2d' && <button className="mt-auto" title={t('Performans metrikleri', 'Performance metrics')} aria-label={t('Performans metrikleri', 'Performance metrics')}
               aria-pressed={metrics} onClick={() => setMetrics(!metrics)}><Activity /></button>}
           </nav>
           {isLeftDrawerOpen && <div className="hardware-drawer" style={{width:library.width,left:library.left?52:"auto",right:library.left?"auto":0}}>
             {library.handle}
-            <div className="panel-title">Hardware library{library.move}<button aria-label="Close library" onClick={() => setIsLeftDrawerOpen(false)}><X size={16}/></button></div>
+            <div className="panel-title">{t('Donanım kütüphanesi', 'Hardware library')}{library.move}<button aria-label={t('Kütüphaneyi kapat', 'Close library')} onClick={() => setIsLeftDrawerOpen(false)}><X size={16}/></button></div>
             <Sidebar catalogOnly activeTab={sidebarTab} onSelectTab={setSidebarTab} className="flex-1 dock-catalog" />
           </div>}
         </>}
@@ -175,7 +177,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
             renderMode={activeRenderMode}
             onChangeRenderMode={v=>{setRightRailTab('inspector');setIsLeftDrawerOpen(false);handleRenderModeChange(v);}}
           />
-          {plan?<Suspense fallback={<div role="status">Loading plan…</div>}>
+          {plan?<Suspense fallback={<div role="status">{t('Plan yükleniyor…', 'Loading plan…')}</div>}>
             <LazyPlans key={activeTab+activeRenderMode} view={activeRenderMode} host={inspectorHost}
               showPanel={()=>{setRightRailTab('inspector');if(tier==='tablet')setIsRightDrawerOpen(true);}}
               openRack={()=>{setIsRightDrawerOpen(false);setMode('layout');handleRenderModeChange('2d');}}/>
@@ -187,14 +189,14 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
                   className="flex-1 flex items-center justify-center text-xs"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  3D Görünüm Yükleniyor...
+                  {t('3D Görünüm Yükleniyor...', 'Loading 3D View...')}
                 </div>
               }
             >
               <LazyViewport3D />
             </Suspense>
           ) : (
-            <Suspense fallback={<div className="studio-workplane flex-1" role="status" aria-label="Loading 2D canvas" />}>
+            <Suspense fallback={<div className="studio-workplane flex-1" role="status" aria-label={t('2D tuval yükleniyor', 'Loading 2D canvas')} />}>
               <LazyViewport mode={mode} metrics={metrics} />
             </Suspense>
           )}
@@ -204,7 +206,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
         {tier === 'desktop' && (
           <aside
             data-testid="desktop-right-rail" data-dock={panel.left?"left":"right"}
-            aria-label="Inspector and Schedule Rail"
+            aria-label={t('Denetçi ve Çizelge Paneli', 'Inspector and Schedule Rail')}
             className="w-64 xl:w-72 shrink-0 border-l flex flex-col min-h-0 overflow-hidden z-10"
             style={{
               position:'relative',width:panel.width,maxWidth:'38vw',
@@ -214,11 +216,11 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
           >
             {panel.handle}
             <div className="panel-title">
-              {rightRailTab === 'schedule' ? 'Cable schedule' : plan?activeRenderMode==='floor'?'Room & rack':'Network':mode === 'analysis' && activeRenderMode === '2d' ? 'Analysis' : 'Properties'}
+              {rightRailTab === 'schedule' ? t('Kablo çizelgesi', 'Cable schedule') : plan?activeRenderMode==='floor'?t('Oda ve kabin', 'Room & rack'):t('Ağ', 'Network'):mode === 'analysis' && activeRenderMode === '2d' ? t('Analiz', 'Analysis') : t('Özellikler', 'Properties')}
               <div className="studio-segment">
                 {panel.move}
-                <button title="Properties" aria-label="Properties" aria-pressed={rightRailTab === 'inspector'} onClick={() => setRightRailTab('inspector')}><SlidersHorizontal size={15}/></button>
-                <button title="Cable schedule" aria-label="Cable schedule" aria-pressed={rightRailTab === 'schedule'} onClick={() => setRightRailTab('schedule')}><Cable size={15}/></button>
+                <button title={t('Özellikler', 'Properties')} aria-label={t('Özellikler', 'Properties')} aria-pressed={rightRailTab === 'inspector'} onClick={() => setRightRailTab('inspector')}><SlidersHorizontal size={15}/></button>
+                <button title={t('Kablo çizelgesi', 'Cable schedule')} aria-label={t('Kablo çizelgesi', 'Cable schedule')} aria-pressed={rightRailTab === 'schedule'} onClick={() => setRightRailTab('schedule')}><Cable size={15}/></button>
               </div>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">
@@ -245,7 +247,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
           <div
             data-testid="tablet-left-drawer"
             role="dialog"
-            aria-label="Catalog Drawer"
+            aria-label={t('Katalog Çekmecesi', 'Catalog Drawer')}
             className="fixed inset-y-0 left-0 z-40 w-80 max-w-[85vw] flex flex-col border-r shadow-2xl overflow-hidden"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -259,11 +261,11 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
                 backgroundColor: 'var(--bg-primary)',
               }}
             >
-              <span className="text-xs font-semibold">Hardware &amp; Schedule</span>
+              <span className="text-xs font-semibold">{t('Donanım ve Çizelge', 'Hardware & Schedule')}</span>
               <button
                 type="button"
                 onClick={() => setIsLeftDrawerOpen(false)}
-                aria-label="Close left drawer"
+                aria-label={t('Sol çekmeceyi kapat', 'Close left drawer')}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md cursor-pointer"
                 style={{ color: 'var(--text-muted)' }}
               >
@@ -281,7 +283,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
           <div
             data-testid="tablet-right-drawer"
             role="dialog"
-            aria-label="Inspector Drawer"
+            aria-label={t('Denetçi Çekmecesi', 'Inspector Drawer')}
             className="fixed inset-y-0 right-0 z-40 w-80 max-w-[85vw] flex flex-col border-l shadow-2xl overflow-hidden"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -295,11 +297,11 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
                 backgroundColor: 'var(--bg-primary)',
               }}
             >
-              <span className="text-xs font-semibold">Contextual Inspector</span>
+              <span className="text-xs font-semibold">{t('Bağlamsal Denetçi', 'Contextual Inspector')}</span>
               <button
                 type="button"
                 onClick={() => setIsRightDrawerOpen(false)}
-                aria-label="Close right drawer"
+                aria-label={t('Sağ çekmeceyi kapat', 'Close right drawer')}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md cursor-pointer"
                 style={{ color: 'var(--text-muted)' }}
               >

@@ -1,4 +1,5 @@
 import {extraWatts,chassis} from '../../../core/domain/hardware';
+import {issueTitles,issueText} from './issueText';
 import {cableLabel} from '../../../core/domain/cableLabels';
 import {getEndpointPortKey} from '../../../core/domain/networkRules';
 import {HardwareEditor} from './HardwareEditor';
@@ -33,7 +34,7 @@ import {
   type EngineeringIssueSeverity,
   type PowerLoadStatus,
 } from '../../../core/domain';
-import { endpointTitle } from '../PortReadout';
+import { endpointTitle, mediaName } from '../PortReadout';
 import { PhysicalDetails } from './PhysicalDetails';
 import { catalogRegistry, getCatalogItem } from '../../../core/catalog/catalogRegistry';
 import { RemoveCableCommand } from '../../../core/history/commands/RemoveCableCommand';
@@ -51,6 +52,7 @@ import type {
 } from '../../../core/types';
 import { engineBridge } from '../../../engine/bridge/EngineBridge';
 import { computeDeviceWorldRect, computeRackWorldRect } from '../../../engine/spatial/worldGeometry';
+import { useI18n } from '../../i18n';
 
 export interface ContextualInspectorProps {
   analysis?: boolean;
@@ -64,28 +66,31 @@ interface PortEntry {
   attachedCables: readonly CableRun[];
 }
 
-const CABLE_COLOR_PRESETS: readonly { label: string; hex: string }[] = [
-  { label: 'Blue', hex: '#2563eb' },
-  { label: 'Cyan', hex: '#00d2ff' },
-  { label: 'Green', hex: '#10b981' },
-  { label: 'Yellow', hex: '#facc15' },
-  { label: 'Orange', hex: '#f97316' },
-  { label: 'Red', hex: '#ef4444' },
-  { label: 'Purple', hex: '#7c3aed' },
-  { label: 'Slate', hex: '#1f2937' },
+const CABLE_COLOR_PRESETS: readonly { tr: string; en: string; hex: string }[] = [
+  { tr: 'Mavi', en: 'Blue', hex: '#2563eb' },
+  { tr: 'Camgöbeği', en: 'Cyan', hex: '#00d2ff' },
+  { tr: 'Yeşil', en: 'Green', hex: '#10b981' },
+  { tr: 'Sarı', en: 'Yellow', hex: '#facc15' },
+  { tr: 'Turuncu', en: 'Orange', hex: '#f97316' },
+  { tr: 'Kırmızı', en: 'Red', hex: '#ef4444' },
+  { tr: 'Mor', en: 'Purple', hex: '#7c3aed' },
+  { tr: 'Antrasit', en: 'Slate', hex: '#1f2937' },
 ];
 
-const POWER_STATUS_BADGE: Record<PowerLoadStatus, { label: string; className: string }> = {
+const POWER_STATUS_BADGE: Record<PowerLoadStatus, { tr: string; en: string; className: string }> = {
   ok: {
-    label: 'OK',
+    tr: 'TAMAM',
+    en: 'OK',
     className: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40',
   },
   warn: {
-    label: 'WARN',
+    tr: 'UYARI',
+    en: 'WARN',
     className: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
   },
   critical: {
-    label: 'CRITICAL',
+    tr: 'KRİTİK',
+    en: 'CRITICAL',
     className: 'bg-rose-500/15 text-rose-400 border-rose-500/40',
   },
 };
@@ -127,7 +132,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   resolveCatalog,
   onClose,
 }) => {
-
+  const { t } = useI18n();
   React.useSyncExternalStore(engineBridge.subscribeRoutes,engineBridge.getRouteRevision);
   const meters=(id:string)=>{
     const c=indexes.cableById.get(id);
@@ -135,11 +140,18 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   };
   const lengths=trace.hops.flatMap(h=>h.type==='cable'?[meters(h.cableId)]:[]);
   const total=lengths.every(Boolean)?lengths.reduce<number>((n,v)=>n+(v??0),0):undefined;
-  const formatMeters=(m?:number)=>m?Number(m.toFixed(3))+'m':'Unknown';
+  const formatMeters=(m?:number)=>m?Number(m.toFixed(3))+'m':t('Bilinmiyor', 'Unknown');
   const formatEndpoint = (ep: CableEndpoint): string => {
     const {model,port} = endpointTitle(ep,indexes);
     const unit=indexes.deviceById.get(ep.deviceInstanceId)?.startU;
-    return [unit && 'U'+unit,model,port,ep.face === 'rear' ? 'Rear' : ''].filter(Boolean).join(' · ');
+    return [unit && 'U'+unit,model,port,ep.face === 'rear' ? t('Arka', 'Rear') : ''].filter(Boolean).join(' · ');
+  };
+  const statusLabel: Record<CircuitTraceResult['status'], string> = {
+    complete: t('tamamlandı', 'complete'),
+    open: t('açık', 'open'),
+    cycle: t('döngü', 'cycle'),
+    broken: t('kopuk', 'broken'),
+    'not-found': t('bulunamadı', 'not-found'),
   };
 
   return (
@@ -156,14 +168,14 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
           <span
             className={`px-1.5 py-0.5 rounded border text-xs font-mono uppercase ${TRACE_STATUS_BADGE[trace.status]}`}
           >
-            {trace.status}
+            {statusLabel[trace.status]}
           </span>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
-              aria-label="Close trace"
+              aria-label={t('İzlemeyi kapat', 'Close trace')}
             >
               ×
             </button>
@@ -172,11 +184,11 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
-        <span>Hops: {trace.hops.length}</span>
-        <span>Length: {formatMeters(total)}</span>
+        <span>{t('Sekme', 'Hops')}: {trace.hops.length}</span>
+        <span>{t('Uzunluk', 'Length')}: {formatMeters(total)}</span>
         {trace.isInterRack && (
           <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
-            Inter-Rack
+            {t('Kabinler Arası', 'Inter-Rack')}
           </span>
         )}
       </div>
@@ -217,7 +229,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono text-amber-300">
-                    #{idx + 1} Pass-Through ({devLabel})
+                    #{idx + 1} {t('Geçiş', 'Pass-Through')} ({devLabel})
                   </span>
                 </div>
                 <div className="flex items-center gap-1 text-[var(--text-muted)] font-mono text-xs">
@@ -237,10 +249,10 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
 
       {trace.terminals.length > 0 && (
         <details className="text-xs text-[var(--text-muted)] space-y-1">
-          <summary className="font-medium cursor-pointer">Terminals ({trace.terminals.length})</summary>
+          <summary className="font-medium cursor-pointer">{t('Uçlar', 'Terminals')} ({trace.terminals.length})</summary>
           {trace.terminals.map((term, idx) => (
             <div key={`${term.deviceInstanceId}-${term.endpoint.portId}-${idx}`} className="break-words">
-              {formatEndpoint(term.endpoint)} · {term.isActiveDevice ? 'Active' : 'Passive'}
+              {formatEndpoint(term.endpoint)} · {term.isActiveDevice ? t('Aktif', 'Active') : t('Pasif', 'Passive')}
             </div>
           ))}
         </details>
@@ -254,7 +266,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
               title={stop.message} className="text-xs text-[var(--status-warn)] leading-relaxed break-words"
             >
               {stop.code === 'NO_PASSTHROUGH_MAPPING' && stop.endpoint
-                ? formatEndpoint(stop.endpoint) + ' has no pass-through mapping.'
+                ? formatEndpoint(stop.endpoint) + t(' geçiş eşlemesine sahip değil.', ' has no pass-through mapping.')
                 : stop.message}
             </div>
           ))}
@@ -265,6 +277,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
 };
 
 function RackCapacity({rack}: {rack: import('../../../core/types').RackModel}) {
+  const { t } = useI18n();
   const face = useSelectionStore(s => s.activeFace);
   const occupied = new Set<number>();
   for (const device of rack.devices) {
@@ -272,12 +285,12 @@ function RackCapacity({rack}: {rack: import('../../../core/types').RackModel}) {
     for (let u = 0; u < device.uHeight; u++) occupied.add(device.startU + u);
   }
   return <>
-    <div className="capacity-track" aria-label={face === 'rear' ? 'Rear rack occupancy' : 'Front rack occupancy'}>
+    <div className="capacity-track" aria-label={face === 'rear' ? t('Arka kabin doluluğu', 'Rear rack occupancy') : t('Ön kabin doluluğu', 'Front rack occupancy')}>
       {Array.from({length: rack.totalU}, (_, i) => <i key={i} data-filled={occupied.has(i + 1)} />)}
     </div>
     <div className="flex justify-between text-xs">
-      <span>{face === 'rear' ? 'Rear' : 'Front'} · {occupied.size} / {rack.totalU}U</span>
-      <span style={{ color: 'var(--status-ok)' }}>{rack.totalU - occupied.size}U free</span>
+      <span>{face === 'rear' ? t('Arka', 'Rear') : t('Ön', 'Front')} · {occupied.size} / {rack.totalU}U</span>
+      <span style={{ color: 'var(--status-ok)' }}>{rack.totalU - occupied.size}U {t('boş', 'free')}</span>
     </div>
   </>;
 }
@@ -289,6 +302,7 @@ export function ContextualInspector(props: ContextualInspectorProps) {
 }
 
 function GroupInspector({ids}:{ids:readonly string[]}) {
+  const { t } = useI18n();
   const type=useSelectionStore(s=>s.selectedType)==='device'?'device':'cable';
   const index=useProjectStore(s=>s.getIndexes());
   const cables=type==='cable' ? ids.flatMap(id=>{
@@ -296,8 +310,8 @@ function GroupInspector({ids}:{ids:readonly string[]}) {
     return c ? [c] : [];
   }) : [];
   return <div className="group-inspector">
-    <strong>{ids.length} {type}s selected</strong>
-    <p>Shift + click to add or remove. Select a row to inspect it.</p>
+    <strong>{ids.length} {type === 'device' ? t('cihaz seçildi', 'devices selected') : t('kablo seçildi', 'cables selected')}</strong>
+    <p>{t('Eklemek veya çıkarmak için Shift + tıklayın. İncelemek için bir satır seçin.', 'Shift + click to add or remove. Select a row to inspect it.')}</p>
     {type==='cable' && <GroupRouteControls cables={cables}/>}
     {ids.map(id=>{
       const d=index.deviceById.get(id);
@@ -310,6 +324,7 @@ function GroupInspector({ids}:{ids:readonly string[]}) {
 }
 
 const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false, canConnect = !analysis }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const mutateProject = useProjectStore((s) => s.mutate);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
@@ -620,7 +635,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
         </div>
         <div className="font-medium text-[var(--text-primary)] truncate">{devName}</div>
         <div className="text-xs text-[var(--text-muted)] font-mono">
-          {rack?.name ?? ep.rackId} · {ep.face}:{ep.portId}
+          {rack?.name ?? ep.rackId} · {ep.face === 'front' ? t('Ön', 'front') : t('Arka', 'rear')}:{ep.portId}
         </div>
       </div>
     );
@@ -637,9 +652,9 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
         {selectedPort && portTitle && portTrace ? (
           <section key={selectedId} data-testid="port-inspector" className="space-y-3">
             <div className="flex items-center justify-between text-[var(--accent)]">
-              <strong className="uppercase tracking-wider">Port · {selectedPort.face}</strong>
+              <strong className="uppercase tracking-wider">Port · {selectedPort.face === 'front' ? t('Ön', 'Front') : t('Arka', 'Rear')}</strong>
               <button type="button" onClick={() => selectEntity('device',selectedPort.deviceInstanceId)}
-                className="rounded border border-[var(--border-color)] px-2 py-1">Device ↗</button>
+                className="rounded border border-[var(--border-color)] px-2 py-1">{t('Cihaz ↗', 'Device ↗')}</button>
             </div>
             <div className="space-y-1 break-words">
               <div className="text-sm font-medium">{portTitle.model}</div>
@@ -648,11 +663,11 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             <div className="text-[var(--text-muted)]">{indexes.rackById.get(selectedPort.rackId)?.name}</div>
             {canConnect && (attached ?
               <button className="wire-action detach" onClick={()=>executeCommand(new RemoveCableCommand(attached.id))}>
-                <Scissors size={14}/>Disconnect {cableLabel(attached.id)}
+                <Scissors size={14}/>{t('Bağlantıyı kes', 'Disconnect')} {cableLabel(attached.id)}
               </button> : pending ?
-              <p className="text-[var(--accent)]">Choose a free target port · Esc to cancel</p> :
+              <p className="text-[var(--accent)]">{t('Boş bir hedef port seçin · İptal için Esc', 'Choose a free target port · Esc to cancel')}</p> :
               <button className="wire-action" onClick={()=>engineBridge.emit('cabling:start',{endpoint:selectedPort})}>
-                <Cable size={14}/>Connect
+                <Cable size={14}/>{t('Bağla', 'Connect')}
               </button>)}
             <HardwareEditor id={selectedPort.deviceInstanceId} portId={selectedPort.portId}/>
             {portTrace.cableIds.length ? portTrace.cableIds.map(id =>
@@ -661,8 +676,8 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 <span className="w-5 h-1.5 rounded-full shrink-0" style={{background:indexes.cableById.get(id)?.color}}/>
                 <span className="truncate">{cableLabel(id)}</span><ChevronRight className="ml-auto" size={14}/>
               </button>
-            ) : <span className="inline-block text-emerald-400">Free</span>}
-            {portTrace.cableIds.length > 0 && <CircuitTracePanel title="Port trace" trace={portTrace} indexes={indexes}
+            ) : <span className="inline-block text-emerald-400">{t('Boş', 'Free')}</span>}
+            {portTrace.cableIds.length > 0 && <CircuitTracePanel title={t('Port izleme', 'Port trace')} trace={portTrace} indexes={indexes}
               resolveCatalog={resolveCatalog} onClose={() => useSelectionStore.getState().clearSelection()} />}
           </section>
         ) : selectedDevice ? (
@@ -672,7 +687,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-[var(--accent)] font-semibold">
                   <Cpu className="w-3.5 h-3.5" />
-                  <span>Device Inspector</span>
+                  <span>{t('Cihaz Denetçisi', 'Device Inspector')}</span>
                 </div>
                 <h3 className="text-sm font-semibold text-[var(--text-primary)] mt-0.5 break-words">
                   {selectedDeviceCatalog?.name ?? selectedDevice.catalogId}
@@ -686,40 +701,40 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 type="button"
                 onClick={() => executeCommand(new RemoveDeviceCommand(selectedDevice.instanceId))}
                 className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-xs font-medium transition cursor-pointer shrink-0"
-                title="Remove device from rack"
+                title={t('Cihazı kabinden kaldır', 'Remove device from rack')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Remove</span>
+                <span>{t('Kaldır', 'Remove')}</span>
               </button>
             </div>
 
             <div className="device-brief"><b>U{selectedDevice.startU}{selectedDevice.uHeight>1?'–'+(selectedDevice.startU+selectedDevice.uHeight-1):''}</b>
-              <span>{selectedDevice.face}</span><span>{Number(((selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0)+extraWatts(selectedDevice)).toFixed(2))} W</span>
+              <span>{selectedDevice.face === 'front' ? t('Ön', 'Front') : t('Arka', 'Rear')}</span><span>{Number(((selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0)+extraWatts(selectedDevice)).toFixed(2))} W</span>
             </div>
             <HardwareEditor key={selectedDevice.instanceId} id={selectedDevice.instanceId}/>
-            <details className="inspector-fold space-y-2"><summary>Placement & dimensions</summary>
+            <details className="inspector-fold space-y-2"><summary>{t('Yerleşim ve boyutlar', 'Placement & dimensions')}</summary>
             {/* Placement & Physical Specs */}
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Position</div>
+                <div className="text-xs text-[var(--text-muted)]">{t('Konum', 'Position')}</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   U{selectedDevice.startU}..U{selectedDevice.startU + selectedDevice.uHeight - 1}
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Mount face</div>
-                <div className="font-mono font-semibold text-[var(--text-primary)] capitalize">
-                  {selectedDevice.face}
+                <div className="text-xs text-[var(--text-muted)]">{t('Montaj yüzü', 'Mount face')}</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
+                  {selectedDevice.face === 'front' ? t('Ön', 'Front') : t('Arka', 'Rear')}
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Power</div>
+                <div className="text-xs text-[var(--text-muted)]">{t('Güç', 'Power')}</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {Number(((selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0)+extraWatts(selectedDevice)).toFixed(2))} W
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Weight / Depth</div>
+                <div className="text-xs text-[var(--text-muted)]">{t('Ağırlık / Derinlik', 'Weight / Depth')}</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedDeviceCatalog?.weightKg !== undefined
                     ? `${selectedDeviceCatalog.weightKg} kg`
@@ -735,17 +750,17 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             <PhysicalDetails hw={chassis(selectedDevice)} item={selectedDeviceCatalog} override={chassis(selectedDevice).depth} />
 
             </details>
-            <details className="inspector-fold"><summary>Identity & network</summary>
+            <details className="inspector-fold"><summary>{t('Kimlik ve ağ', 'Identity & network')}</summary>
             <div className="space-y-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2.5">
 
               <div className="space-y-1.5">
                 <label className="block">
-                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">Custom Label</span>
+                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">{t('Özel Etiket', 'Custom Label')}</span>
                   <input
                     type="text"
-                    aria-label="Custom Label"
+                    aria-label={t('Özel Etiket', 'Custom Label')}
                     value={selectedDevice.customLabel ?? ''}
-                    placeholder={selectedDeviceCatalog?.name ?? 'Hostname / Label'}
+                    placeholder={selectedDeviceCatalog?.name ?? t('Hostname / Etiket', 'Hostname / Label')}
                     onChange={(e) =>
                       updateDeviceMetadata(selectedDevice.instanceId, {
                         customLabel: e.target.value.length > 0 ? e.target.value : undefined,
@@ -757,7 +772,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
 
                 {(['hostname','ipAddress','macAddress'] as const).map((key,i)=>{
                   const d=selectedDevice as import('../../../core/persistence/schemas').DeviceInstance;
-                  return <label key={key} className="block">{['Hostname','IP address','MAC address'][i]}
+                  return <label key={key} className="block">{[t('Hostname', 'Hostname'),t('IP adresi', 'IP address'),t('MAC adresi', 'MAC address')][i]}
                     <input className="w-full rounded border border-[var(--border-color)] p-1 bg-[var(--bg-inset)]"
                       maxLength={[255,100,64][i]} value={d[key]??(i===1?d.ip:i===2?d.mac:'')??''}
                       onChange={e=>updateDeviceMetadata(d.instanceId,{[key]:e.target.value||undefined})}/>
@@ -765,10 +780,10 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 })}
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
-                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">Asset Tag</span>
+                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">{t('Varlık Etiketi', 'Asset Tag')}</span>
                     <input
                       type="text"
-                      aria-label="Asset Tag"
+                      aria-label={t('Varlık Etiketi', 'Asset Tag')}
                       value={selectedDevice.assetTag ?? ''}
                       placeholder="AST-001"
                       onChange={(e) =>
@@ -780,10 +795,10 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                     />
                   </label>
                   <label className="block">
-                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">Serial Number</span>
+                    <span className="text-xs text-[var(--text-muted)] block mb-0.5">{t('Seri Numarası', 'Serial Number')}</span>
                     <input
                       type="text"
-                      aria-label="Serial Number"
+                      aria-label={t('Seri Numarası', 'Serial Number')}
                       value={selectedDevice.serialNumber ?? ''}
                       placeholder="SN-XXXX"
                       onChange={(e) =>
@@ -797,12 +812,12 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 </div>
 
                 <label className="block">
-                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">Notes</span>
+                  <span className="text-xs text-[var(--text-muted)] block mb-0.5">{t('Notlar', 'Notes')}</span>
                   <textarea
-                    aria-label="Notes"
+                    aria-label={t('Notlar', 'Notes')}
                     rows={2}
                     value={selectedDevice.notes ?? ''}
-                    placeholder="Operational notes..."
+                    placeholder={t('Operasyonel notlar...', 'Operational notes...')}
                     onChange={(e) =>
                       updateDeviceMetadata(selectedDevice.instanceId, {
                         notes: e.target.value.length > 0 ? e.target.value : undefined,
@@ -818,7 +833,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             {/* Active Port Circuit Trace Result */}
             {activePortTrace && (
               <CircuitTracePanel
-                title={`Port Trace: ${activePortTrace.endpoint.face}:${activePortTrace.endpoint.portId}`}
+                title={`${t('Port İzleme', 'Port Trace')}: ${activePortTrace.endpoint.face === 'front' ? t('ön', 'front') : t('arka', 'rear')}:${activePortTrace.endpoint.portId}`}
                 trace={activePortTrace.result}
                 indexes={indexes}
                 resolveCatalog={resolveCatalog}
@@ -830,15 +845,15 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
-                  Ports ({selectedDevicePorts.length})
+                  {t('Portlar', 'Ports')} ({selectedDevicePorts.length})
                 </span>
                 <span className="text-xs text-[var(--text-muted)] font-mono">
-                  {selectedDevicePorts.filter((p) => p.attachedCables.length > 0).length} occupied
+                  {selectedDevicePorts.filter((p) => p.attachedCables.length > 0).length} {t('dolu', 'occupied')}
                 </span>
               </div>
               {selectedDevicePorts.length === 0 ? (
                 <div className="text-xs text-[var(--text-muted)] italic p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)]">
-                  No ports defined on this face.
+                  {t('Bu yüzde tanımlı port yok.', 'No ports defined on this face.')}
                 </div>
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-1 pr-0.5">
@@ -859,7 +874,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                             <span className="text-xs uppercase px-1 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)]">
                               {port.type}
                             </span>
-                            <span className="text-xs text-[var(--text-muted)]">{face}</span>
+                            <span className="text-xs text-[var(--text-muted)]">{face === 'front' ? t('ön', 'front') : t('arka', 'rear')}</span>
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span
@@ -869,7 +884,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                                   : 'bg-slate-500/10 text-slate-400 border-slate-600/30'
                               }`}
                             >
-                              {isOccupied ? 'Occupied' : 'Free'}
+                              {isOccupied ? t('Dolu', 'Occupied') : t('Boş', 'Free')}
                             </span>
                             {firstCable && (
                               <span className="text-xs font-mono text-[var(--text-muted)] truncate">
@@ -881,7 +896,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                         {canConnect && !isOccupied && !pending &&
                           <button className="wire-action" onClick={()=>engineBridge.emit('cabling:start',{endpoint:{
                             rackId:selectedDevice.rackId, deviceInstanceId:selectedDevice.instanceId, portId:port.id, face,
-                          }})}>Connect</button>}
+                          }})}>{t('Bağla', 'Connect')}</button>}
                         <button
                           type="button"
                           onClick={() =>
@@ -895,10 +910,10 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                               },
                             })
                           }
-                          aria-label={`Trace port ${port.name || port.id}`}
+                          aria-label={t(`Portu izle: ${port.name || port.id}`, `Trace port ${port.name || port.id}`)}
                           className="px-2 py-1 rounded bg-[var(--bg-inset)] hover:bg-[#1e293b] text-[var(--accent)] border border-[#2e3d57] text-xs font-medium transition cursor-pointer shrink-0"
                         >
-                          Trace
+                          {t('İzle', 'Trace')}
                         </button>
                       </div>
                     );
@@ -917,46 +932,47 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                   <span title={selectedCable.id}>{cableLabel(selectedCable.id)}</span>
                 </h3>
                 <div className="text-xs text-[var(--text-muted)] capitalize">
-                  {selectedCable.category} · {selectedCable.routingStyle}
+                  {mediaName(selectedCable.category)} · {selectedCable.routingStyle === 'structured' ? t('yapısal', 'structured') : t('doğrudan', 'direct')}
                 </div>
               </div>
               <div className="flex flex-col gap-1">
               {canConnect && selectedCable.category!=='power' && selectedCable.from.face===activeFace && selectedCable.to.face===activeFace &&
                 selectedCable.from.deviceInstanceId!==selectedCable.to.deviceInstanceId &&
-                <button className="wire-action" title="Smart Patch · another pair on these devices"
-                  onClick={()=>engineBridge.emit('cabling:smart',{cable:selectedCable})}><Cable size={14}/>Connect</button>}
+                <button className="wire-action" title={t('Smart Patch · bu cihazlarda başka bir çift', 'Smart Patch · another pair on these devices')}
+                  onClick={()=>engineBridge.emit('cabling:smart',{cable:selectedCable})}><Cable size={14}/>{t('Bağla', 'Connect')}</button>}
               <button
                 type="button"
                 onClick={() => executeCommand(new RemoveCableCommand(selectedCable.id))}
                 className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1 text-xs font-medium transition cursor-pointer shrink-0"
-                title="Disconnect cable"
+                title={t('Kablonun bağlantısını kes', 'Disconnect cable')}
               >
                 <Scissors className="w-3.5 h-3.5" />
-                <span>Disconnect</span>
+                <span>{t('Kes', 'Disconnect')}</span>
               </button>
               </div>
             </div>
 
-            <div className="connection-pair">
+            <div className="connection-pair" style={{'--link-color':selectedCable.color} as React.CSSProperties}>
               {[selectedCable.from,selectedCable.to].map((ep,index) => {
                 const title = endpointTitle(ep,indexes);
                 return <button key={index} onClick={() => panToDevice(ep.rackId,ep.deviceInstanceId)}
                   title={title.model+' / '+title.port}>
-                  <small className="text-[var(--text-muted)]">U{indexes.deviceById.get(ep.deviceInstanceId)?.startU} · {ep.face}</small>
+                  <small className="text-[var(--text-muted)]">U{indexes.deviceById.get(ep.deviceInstanceId)?.startU} · {ep.face === 'front' ? t('ön', 'front') : t('arka', 'rear')}</small>
                   <strong>{title.model}</strong>
+                  {selectedCable.from.rackId!==selectedCable.to.rackId && <small>{indexes.rackById.get(ep.rackId)?.name}</small>}
                   <span>{title.port}</span>
                 </button>;
               })}
             </div>
             <RouteControls cable={selectedCable}/>
-            <details className="inspector-fold space-y-2"><summary>Routing style & color</summary>
+            <details className="inspector-fold space-y-2"><summary>{t('Yönlendirme stili ve renk', 'Routing style & color')}</summary>
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Category</div>
-                <div className="font-semibold text-[var(--text-primary)] capitalize">{selectedCable.category}</div>
+                <div className="text-xs text-[var(--text-muted)]">{t('Kategori', 'Category')}</div>
+                <div className="font-semibold text-[var(--text-primary)] capitalize">{mediaName(selectedCable.category)}</div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">{selectedCable.purchaseLengthMeters!=null?'Purchase length':'Saved length'}</div>
+                <div className="text-xs text-[var(--text-muted)]">{selectedCable.purchaseLengthMeters!=null?t('Sipariş uzunluğu', 'Purchase length'):t('Kayıtlı uzunluk', 'Saved length')}</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedCable.purchaseLengthMeters != null
                     ? `${selectedCable.purchaseLengthMeters} m`
@@ -964,9 +980,9 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)] mb-1">Routing Style</div>
+                <div className="text-xs text-[var(--text-muted)] mb-1">{t('Yönlendirme Stili', 'Routing Style')}</div>
                 <select
-                  aria-label="Routing Style"
+                  aria-label={t('Yönlendirme Stili', 'Routing Style')}
                   value={selectedCable.routingStyle}
                   onChange={(e) =>
                     updateCableProperties(selectedCable.id, {
@@ -975,12 +991,12 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                   }
                   className="w-full rounded bg-[var(--bg-inset)] border border-[#2e3d57] px-1.5 py-0.5 text-xs text-[var(--text-primary)]"
                 >
-                  <option value="structured">Structured</option>
-                  <option value="direct">Direct</option>
+                  <option value="structured">{t('Yapısal', 'Structured')}</option>
+                  <option value="direct">{t('Doğrudan', 'Direct')}</option>
                 </select>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)] mb-1">Color</div>
+                <div className="text-xs text-[var(--text-muted)] mb-1">{t('Renk', 'Color')}</div>
                 <div className="flex items-center gap-1.5">
                   <span
                     className="w-4 h-4 rounded border border-white/20 shrink-0"
@@ -988,7 +1004,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                   />
                   <input
                     type="color"
-                    aria-label="Cable Color"
+                    aria-label={t('Kablo Rengi', 'Cable Color')}
                     value={selectedCable.color.startsWith('#') ? selectedCable.color : '#2563eb'}
                     onChange={(e) =>
                       updateCableProperties(selectedCable.id, { color: e.target.value })
@@ -1008,8 +1024,8 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 <button
                   key={preset.hex}
                   type="button"
-                  title={preset.label}
-                  aria-label={`Set cable color ${preset.label}`}
+                  title={t(preset.tr, preset.en)}
+                  aria-label={t(`Kablo rengini ${preset.tr} yap`, `Set cable color ${preset.en}`)}
                   onClick={() => updateCableProperties(selectedCable.id, { color: preset.hex })}
                   className={`w-5 h-5 rounded-full border transition cursor-pointer ${
                     selectedCable.color.toLowerCase() === preset.hex.toLowerCase()
@@ -1022,18 +1038,18 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             </div>
 
             </details>
-            <details className="inspector-fold"><summary>Endpoint details & ID</summary>
+            <details className="inspector-fold"><summary>{t('Uç detayları ve ID', 'Endpoint details & ID')}</summary>
             {selectedCable.id!==cableLabel(selectedCable.id) && <code className="break-all select-text">{selectedCable.id}</code>}
             <div className="space-y-1.5">
-              {renderEndpointSummary('From Endpoint', selectedCable.from)}
-              {renderEndpointSummary('To Endpoint', selectedCable.to)}
+              {renderEndpointSummary(t('Başlangıç Ucu', 'From Endpoint'), selectedCable.from)}
+              {renderEndpointSummary(t('Bitiş Ucu', 'To Endpoint'), selectedCable.to)}
             </div>
 
             </details>
             {/* Live Circuit Trace */}
             {selectedCableTrace && (
               <CircuitTracePanel
-                title="Circuit Path"
+                title={t('Devre Yolu', 'Circuit Path')}
                 trace={selectedCableTrace}
                 indexes={indexes}
                 resolveCatalog={resolveCatalog}
@@ -1066,7 +1082,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
         >
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
             <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>Rack Engineering Summary</span>
+            <span>{t('Kabin Mühendislik Özeti', 'Rack Engineering Summary')}</span>
           </span>
           {isEngineeringOpen ? (
             <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
@@ -1093,35 +1109,35 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                       POWER_STATUS_BADGE[rackPowerBudget.status].className
                     }`}
                   >
-                    {POWER_STATUS_BADGE[rackPowerBudget.status].label}
+                    {t(POWER_STATUS_BADGE[rackPowerBudget.status].tr, POWER_STATUS_BADGE[rackPowerBudget.status].en)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
                   <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
-                    <span className="text-[var(--text-muted)] block text-xs">Total Power</span>
+                    <span className="text-[var(--text-muted)] block text-xs">{t('Toplam Güç', 'Total Power')}</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalWatts} W
                     </span>
                   </div>
                   <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
-                    <span className="text-[var(--text-muted)] block text-xs">Current ({rackPowerBudget.voltageV}V)</span>
+                    <span className="text-[var(--text-muted)] block text-xs">{t('Akım', 'Current')} ({rackPowerBudget.voltageV}V)</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalAmps} A
                     </span>
                   </div>
                   <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
-                    <span className="text-[var(--text-muted)] block text-xs">Thermal Load</span>
+                    <span className="text-[var(--text-muted)] block text-xs">{t('Isıl Yük', 'Thermal Load')}</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.totalBtuPerHour} BTU/h
                     </span>
                   </div>
                   <div className="rounded bg-[var(--bg-inset)] px-2 py-1">
-                    <span className="text-[var(--text-muted)] block text-xs">PDU Load</span>
+                    <span className="text-[var(--text-muted)] block text-xs">{t('PDU Yükü', 'PDU Load')}</span>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {rackPowerBudget.pduUtilizationPct !== null
                         ? `${rackPowerBudget.pduUtilizationPct}%`
-                        : 'No PDU'}
+                        : t('PDU Yok', 'No PDU')}
                     </span>
                   </div>
                 </div>
@@ -1132,37 +1148,40 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             <div data-testid="engineering-checks-panel" className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
-                  Engineering Checks
+                  {t('Mühendislik Kontrolleri', 'Engineering Checks')}
                 </span>
                 <div className="flex items-center gap-1 text-xs font-mono">
-                  <span className="text-[var(--text-muted)]">{issueCounts.all} total</span>
+                  <span className="text-[var(--text-muted)]">{t(`toplam ${issueCounts.all}`, `${issueCounts.all} total`)}</span>
                 </div>
               </div>
 
               {/* Severity Filter Pills */}
               <div className="flex flex-wrap gap-1">
-                {(['all', 'error', 'warning', 'info'] as const).map((sev) => (
+                {(['all', 'error', 'warning', 'info'] as const).map((sev) => {
+                  const sevLabel = sev === 'all' ? t('tümü', 'all') : sev === 'error' ? t('hata', 'error') : sev === 'warning' ? t('uyarı', 'warning') : t('bilgi', 'info');
+                  return (
                   <button
                     key={sev}
                     type="button"
                     aria-pressed={severityFilter === sev}
                     onClick={() => setSeverityFilter(sev)}
-                    aria-label={sev}
+                    aria-label={sevLabel}
                     className={`px-1.5 py-0.5 rounded text-xs font-medium capitalize border transition cursor-pointer ${
                       severityFilter === sev
                         ? 'bg-[var(--accent)]/20 text-[var(--accent)] border-[#38bdf8]/50'
                         : 'bg-[var(--bg-inset)] text-[var(--text-muted)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {sev} {issueCounts[sev]}
+                    {sevLabel} {issueCounts[sev]}
                   </button>
-                ))}
+                  );
+                })}
               </div>
 
               {filteredIssues.length === 0 ? (
                 <div className="flex items-center gap-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-2 text-xs text-emerald-300">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>No engineering issues detected.</span>
+                  <span>{t('Mühendislik sorunu tespit edilmedi.', 'No engineering issues detected.')}</span>
                 </div>
               ) : (
                 <div className="space-y-1 max-h-64 overflow-y-auto pr-0.5">
@@ -1197,15 +1216,15 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                         <SeverityIcon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${iconColor}`} />
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center justify-between gap-1 text-xs">
-                            <span className="font-semibold break-words capitalize">{issue.code.toLowerCase().replaceAll('_',' ')}</span>
+                            <span className="font-semibold break-words">{t(issueTitles[issue.code],issue.code.toLowerCase().replaceAll('_',' '))}</span>
                             <span className="sr-only">{issue.severity}</span>
                           </div>
-                          <div className="text-xs leading-relaxed text-[var(--text-muted)] break-words">{issue.message}</div>
+                          <div className="text-xs leading-relaxed text-[var(--text-muted)] break-words">{t(issueText(issue,indexes),issue.message)}</div>
                         </div>
                       </button>
                     );
                   })}
-                  {filteredIssues.length>limit&&<button className="text-[var(--accent)]" onClick={()=>setLimit(n=>n+40)}>Show more findings</button>}
+                  {filteredIssues.length>limit&&<button className="text-[var(--accent)]" onClick={()=>setLimit(n=>n+40)}>{t('Daha fazla bulgu göster', 'Show more findings')}</button>}
                 </div>
               )}
             </div>

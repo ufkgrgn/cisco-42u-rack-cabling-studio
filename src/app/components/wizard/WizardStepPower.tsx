@@ -1,5 +1,6 @@
 import React from 'react';
 import { DeviceCatalogItem } from '../../../core/types';
+import { useI18n } from '../../i18n';
 
 interface WizardStepPowerProps {
   device: Partial<DeviceCatalogItem>;
@@ -7,6 +8,7 @@ interface WizardStepPowerProps {
 }
 
 export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChange }) => {
+  const { t } = useI18n();
   const watts = device.powerWatts || 0;
   const dualPsu = Boolean(device.dualPsu);
   const calculatedBtu = Math.round(watts * 3.412142);
@@ -25,15 +27,15 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
   return (
     <div className="space-y-4">
       <div className="border-b border-gray-700/60 pb-2">
-        <h3 className="text-sm font-semibold text-white">Adım 3: Güç Tüketimi & Isıl Yük (BTU/hr)</h3>
-        <p className="text-xs text-gray-400">Veri merkezi enerji bütçesi ve soğutma kapasitesi hesaplamaları.</p>
+        <h3 className="text-sm font-semibold text-white">{t('Adım 3: Güç Tüketimi & Isıl Yük (BTU/sa)', 'Step 3: Power Consumption & Thermal Load (BTU/hr)')}</h3>
+        <p className="text-xs text-gray-400">{t('Veri merkezi enerji bütçesi ve soğutma kapasitesi hesaplamaları.', 'Datacenter energy budget and cooling capacity calculations.')}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Typical Power Watts */}
         <div>
           <label htmlFor="power-watts" className="block text-xs font-medium text-gray-300 mb-1">
-            Tipik Güç Tüketimi (Watts)
+            {t('Tipik Güç Tüketimi (Watt)', 'Typical Power Consumption (Watts)')}
           </label>
           <div className="relative">
             <input
@@ -68,9 +70,9 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
         {/* Dual PSU Toggle */}
         <div className="bg-[#161f30] p-3 rounded-lg border border-[#232f45] flex flex-col justify-between">
           <div>
-            <span className="block text-xs font-semibold text-gray-200 mb-1">Yedekli Güç Kaynağı (Dual / Redundant PSU)</span>
+            <span className="block text-xs font-semibold text-gray-200 mb-1">{t('Yedekli Güç Kaynağı (Çift / Redundant PSU)', 'Redundant Power Supply (Dual PSU)')}</span>
             <p className="text-[11px] text-gray-400">
-              Cihazın 2 bağımsız AC güç girişi (A+B Beslemesi) bulunup bulunmadığını belirtir.
+              {t('Cihazın 2 bağımsız AC güç girişi (A+B Beslemesi) bulunup bulunmadığını belirtir.', 'Specifies whether the device has 2 independent AC power inlets (A+B Feeds).')}
             </p>
           </div>
           <label className="flex items-center gap-2 mt-3 cursor-pointer">
@@ -80,7 +82,7 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
               onChange={(e) => onChange({ dualPsu: e.target.checked })}
               className="w-4 h-4 rounded text-sky-500 bg-gray-900 border-gray-700 focus:ring-sky-500"
             />
-            <span className="text-xs text-white font-medium">Çift PSU Destekli (Redundant A+B)</span>
+            <span className="text-xs text-white font-medium">{t('Çift PSU Destekli (Yedekli A+B)', 'Dual PSU Supported (Redundant A+B)')}</span>
           </label>
         </div>
 
@@ -88,7 +90,7 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
         <div className="col-span-2 bg-[#161f30] p-3 rounded-lg border border-[#232f45]">
           <div className="flex items-center justify-between mb-1">
             <label htmlFor="heat-btu" className="text-xs font-semibold text-amber-400">
-              Isıl Yük / Isı Yayılımı (BTU / Saat)
+              {t('Isıl Yük / Isı Yayılımı (BTU / Saat)', 'Thermal Load / Heat Dissipation (BTU / hr)')}
             </label>
             <button
               type="button"
@@ -98,7 +100,7 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
               }}
               className="text-[10px] px-2 py-0.5 rounded bg-[#1f2937] text-amber-300 hover:bg-[#374151] border border-amber-500/30 transition"
             >
-              Otomatik Hesapla (Watts × 3.412)
+              {t('Otomatik Hesapla (Watt × 3.412)', 'Auto Calculate (Watts × 3.412)')}
             </button>
           </div>
 
@@ -115,11 +117,11 @@ export const WizardStepPower: React.FC<WizardStepPowerProps> = ({ device, onChan
               className="w-48 px-3 py-1.5 text-xs bg-[#1f2937] border border-[#374151] rounded text-amber-300 font-mono focus:outline-none focus:border-amber-500"
             />
             <span className="text-xs text-gray-400 font-mono">
-              ≈ {(currentBtu / 3.412).toFixed(0)} Watts eşdeğeri termal enerji
+              ≈ {(currentBtu / 3.412).toFixed(0)} {t('Watt eşdeğeri termal enerji', 'Watts equivalent thermal energy')}
             </span>
           </div>
           <p className="text-[10px] text-gray-500 mt-1">
-            ASHRAE TC9.9 veri merkezi soğutma hesabı standardı: 1 Watt = 3.412142 BTU/hr
+            {t('ASHRAE TC9.9 veri merkezi soğutma hesabı standardı: 1 Watt = 3.412142 BTU/sa', 'ASHRAE TC9.9 datacenter cooling standard: 1 Watt = 3.412142 BTU/hr')}
           </p>
         </div>
       </div>

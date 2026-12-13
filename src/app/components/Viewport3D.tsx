@@ -10,6 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useSelectionStore } from '../../core/state/selectionStore';
+import { useI18n } from '../i18n';
 import { RackViewer3D } from '../../engine/viewer3d/RackViewer3D';
 import type {
   CameraPreset3D,
@@ -20,15 +21,16 @@ import type {
 
 type Viewer3DStatus = 'initializing' | 'ready' | 'error';
 
-const CAMERA_PRESETS: ReadonlyArray<{ id: CameraPreset3D; label: string; title: string }> = [
-  { id: 'iso', label: 'İzo', title: 'İzometrik Görünüm' },
-  { id: 'front', label: 'Ön', title: 'Ön Görünüm' },
-  { id: 'rear', label: 'Arka', title: 'Arka Görünüm' },
-  { id: 'top', label: 'Üst', title: 'Üstten Görünüm' },
-  { id: 'focus', label: 'Odak', title: 'Seçili Kabin / Cihaza Odaklan' },
+const CAMERA_PRESETS: ReadonlyArray<{ id: CameraPreset3D; tr: string; en: string; trTitle: string; enTitle: string }> = [
+  { id: 'iso', tr: 'İzo', en: 'Iso', trTitle: 'İzometrik Görünüm', enTitle: 'Isometric View' },
+  { id: 'front', tr: 'Ön', en: 'Front', trTitle: 'Ön Görünüm', enTitle: 'Front View' },
+  { id: 'rear', tr: 'Arka', en: 'Rear', trTitle: 'Arka Görünüm', enTitle: 'Rear View' },
+  { id: 'top', tr: 'Üst', en: 'Top', trTitle: 'Üstten Görünüm', enTitle: 'Top View' },
+  { id: 'focus', tr: 'Odak', en: 'Focus', trTitle: 'Seçili Kabin / Cihaza Odaklan', enTitle: 'Focus Selected Rack / Device' },
 ];
 
 export const Viewport3D: React.FC = () => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<RackViewer3D | null>(null);
   const overflowCursorRef = useRef<number>(0);
@@ -142,7 +144,7 @@ export const Viewport3D: React.FC = () => {
         className="w-full h-full"
       />
 
-      <button className="presentation" aria-label="Presentation mode" title="Presentation mode (Esc to exit)"
+      <button className="presentation" aria-label={t('Sunum modu', 'Presentation mode')} title={t('Sunum modu (Çıkmak için Esc)', 'Presentation mode (Esc to exit)')}
         aria-pressed={presenting} onClick={() => setPresenting(!presenting)}>
         {presenting ? <Minimize size={17}/> : <Maximize size={17}/>}
       </button>
@@ -153,7 +155,7 @@ export const Viewport3D: React.FC = () => {
           style={{ backgroundColor: 'var(--bg-inset)', color: 'var(--text-primary)' }}
         >
           <Loader2 className="w-7 h-7 animate-spin mb-2.5" style={{ color: 'var(--accent)' }} />
-          <p className="text-xs font-medium tracking-wide">3D WebGL Sahnesi Yükleniyor...</p>
+          <p className="text-xs font-medium tracking-wide">{t('3D WebGL Sahnesi Yükleniyor...', 'Loading 3D WebGL Scene...')}</p>
         </div>
       )}
 
@@ -166,9 +168,9 @@ export const Viewport3D: React.FC = () => {
           style={{ backgroundColor: 'var(--bg-inset)', color: 'var(--text-primary)' }}
         >
           <Box className="w-10 h-10 mb-3" style={{ color: 'var(--status-warn)' }} />
-          <h3 className="text-sm font-semibold mb-1">3D WebGL Görünümü Kullanılamıyor</h3>
+          <h3 className="text-sm font-semibold mb-1">{t('3D WebGL Görünümü Kullanılamıyor', '3D WebGL View Unavailable')}</h3>
           <p className="text-xs max-w-md mb-3" style={{ color: 'var(--text-muted)' }}>
-            {errorMessage || 'Tarayıcı veya GPU ortamında WebGL bağlamı başlatılamadı.'}
+            {errorMessage || t('Tarayıcı veya GPU ortamında WebGL bağlamı başlatılamadı.', 'Failed to initialize WebGL context in browser or GPU environment.')}
           </p>
           <span
             className="text-[11px] px-2.5 py-1 rounded border"
@@ -178,7 +180,7 @@ export const Viewport3D: React.FC = () => {
               color: 'var(--text-muted)',
             }}
           >
-            2D görünümüne geçerek kabin ve kablolama düzenlemelerine devam edebilirsiniz.
+            {t('2D görünümüne geçerek kabin ve kablolama düzenlemelerine devam edebilirsiniz.', 'Switch back to 2D view to continue editing racks and cabling.')}
           </span>
         </div>
       )}
@@ -203,7 +205,7 @@ export const Viewport3D: React.FC = () => {
                 type="button"
                 data-testid={`viewer3d-preset-${preset.id}`}
                 onClick={() => handleSelectPreset(preset.id)}
-                title={preset.title}
+                title={t(preset.trTitle, preset.enTitle)}
                 className="px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1"
                 style={{
                   backgroundColor: isActive ? 'var(--accent)' : 'transparent',
@@ -211,7 +213,7 @@ export const Viewport3D: React.FC = () => {
                 }}
               >
                 {preset.id === 'focus' && <Focus className="w-3 h-3" />}
-                <span>{preset.label}</span>
+                <span>{t(preset.tr, preset.en)}</span>
               </button>
             );
           })}
@@ -222,7 +224,7 @@ export const Viewport3D: React.FC = () => {
           data-testid="viewer3d-doors-toggle"
           onClick={handleToggleDoors}
           aria-pressed={doorsOpen}
-          title={doorsOpen ? 'Kabin Kapaklarını Kapat' : 'Kabin Kapaklarını Aç'}
+          title={doorsOpen ? t('Kabin Kapaklarını Kapat', 'Close Rack Doors') : t('Kabin Kapaklarını Aç', 'Open Rack Doors')}
           className="px-2.5 py-1.5 rounded-lg border backdrop-blur shadow-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           style={{
             backgroundColor: doorsOpen ? 'var(--accent)' : 'var(--bg-surface)',
@@ -231,7 +233,7 @@ export const Viewport3D: React.FC = () => {
           }}
         >
           {doorsOpen ? <DoorOpen className="w-3.5 h-3.5" /> : <DoorClosed className="w-3.5 h-3.5" />}
-          <span>Kapak</span>
+          <span>{t('Kapak', 'Doors')}</span>
         </button>
 
         <button
@@ -239,7 +241,7 @@ export const Viewport3D: React.FC = () => {
           data-testid="viewer3d-lighting-toggle"
           onClick={handleToggleLighting}
           aria-pressed={lightingMode === 'datacenter'}
-          title="Stüdyo / Veri Merkezi Aydınlatması"
+          title={t('Stüdyo / Veri Merkezi Aydınlatması', 'Studio / Datacenter Lighting')}
           className="px-2.5 py-1.5 rounded-lg border backdrop-blur shadow-lg text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           style={{
             backgroundColor: 'var(--bg-surface)',
@@ -252,7 +254,7 @@ export const Viewport3D: React.FC = () => {
           ) : (
             <Moon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
           )}
-          <span>{lightingMode === 'studio' ? 'Stüdyo' : 'Veri Merkezi'}</span>
+          <span>{lightingMode === 'studio' ? t('Stüdyo', 'Studio') : t('Veri Merkezi', 'Datacenter')}</span>
         </button>
 
         {depthOverflows.length > 0 && (
@@ -260,7 +262,7 @@ export const Viewport3D: React.FC = () => {
             type="button"
             data-testid="viewer3d-depth-overflow-badge"
             onClick={handleFocusDepthOverflow}
-            title="Derinlik aşımı olan cihaza odaklan"
+            title={t('Derinlik aşımı olan cihaza odaklan', 'Focus device with depth overflow')}
             className="px-2.5 py-1.5 rounded-lg border shadow-lg text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -269,7 +271,7 @@ export const Viewport3D: React.FC = () => {
             }}
           >
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>Derinlik Aşımı ({depthOverflows.length})</span>
+            <span>{t('Derinlik Aşımı', 'Depth Overflow')} ({depthOverflows.length})</span>
           </button>
         )}
       </div>
@@ -289,16 +291,16 @@ export const Viewport3D: React.FC = () => {
             3D WebGL
           </span>
           <span>•</span>
-          <span>{metrics.drawCalls} draw</span>
+          <span>{metrics.drawCalls} {t('çizim', 'draw')}</span>
           <span>•</span>
-          <span>{metrics.renderCount} render</span>
+          <span>{metrics.renderCount} {t('kare', 'render')}</span>
           <span>•</span>
           <span
             style={{
               color: metrics.idle ? 'var(--status-ok)' : 'var(--status-warn)',
             }}
           >
-            {metrics.idle ? 'Idle' : 'Active'}
+            {metrics.idle ? t('Boşta', 'Idle') : t('Aktif', 'Active')}
           </span>
         </div>
       )}
