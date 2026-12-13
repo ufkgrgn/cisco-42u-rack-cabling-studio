@@ -1,3 +1,4 @@
+import {cableNumbering,cableLabel} from '../../src/core/domain/cableLabels';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -196,6 +197,33 @@ describe('ContextualInspector & VirtualizedCableSchedule', () => {
   afterEach(() => {
     cleanup();
     engineBridge.clear();
+  });
+
+  it('numbers new runs around imported IDs and searches old IDs by short and full labels', () => {
+    const next = cableNumbering(new Map([['CBL-001',true],['CBL-003',true]]));
+    expect([next(),next()]).toEqual(['CBL-002','CBL-004']);
+    const raw = 'cbl-1797111111111-17';
+    const project = createBaseProject();
+    project.cables[0]!.id = raw;
+    useProjectStore.getState().setProject(project);
+    render(<VirtualizedCableSchedule/>);
+    expect(cableLabel(raw)).not.toBe(raw);
+    expect(cableLabel('MDF-UPLINK-CORE-A-001')).toBe('MDF-UPLINK-CORE-A-001');
+    for (const value of [raw,cableLabel(raw),'U10']) {
+      fireEvent.change(screen.getByLabelText('Search cables'),{target:{value}});
+      expect(screen.getByText(cableLabel(raw))).toHaveAttribute('title',raw);
+    }
+  });
+
+  it('opens Smart Patch for the selected link without changing the existing circuit', () => {
+    useSelectionStore.getState().select('cable','cbl-patch-1');
+    let source = '';
+    engineBridge.on('cabling:smart',({cable})=>{ source=cable?.id??''; });
+    render(<ContextualInspector/>);
+    fireEvent.click(screen.getByRole('button',{name:'Connect'}));
+    expect(source).toBe('cbl-patch-1');
+    expect(useProjectStore.getState().getCableById(source)).toBeDefined();
+    expect(screen.getByRole('button',{name:/rack engineering summary/i})).toHaveAttribute('aria-expanded','false');
   });
 
   it('edits device customLabel and traces multi-hop port circuit cleanly', () => {

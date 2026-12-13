@@ -645,7 +645,7 @@ describe('routeCablesPacked — Direct sag routing & EIA-310-D length metrology'
 });
 
 describe('Web Worker handler & CableWorkerClient', () => {
-  it('worker handler packages all 7 distinct ArrayBuffers as Transferables', () => {
+  it('worker handler packages all 8 distinct ArrayBuffers as Transferables', () => {
     const input: CableRouteInput = {
       cables: [
         {
@@ -673,8 +673,8 @@ describe('Web Worker handler & CableWorkerClient', () => {
     if (response.type !== 'ROUTE_RESULT') return;
     expect(response.requestId).toBe(7);
     expect(response.elapsedMs).toBeGreaterThanOrEqual(0);
-    expect(transfer).toHaveLength(7);
-    expect(new Set(transfer).size).toBe(7);
+    expect(transfer).toHaveLength(8);
+    expect(new Set(transfer).size).toBe(8);
     expect(getPackedGeometryTransferables(response.geometry)).toEqual(transfer);
   });
 
@@ -944,7 +944,8 @@ describe('Performance benchmark — 5,000 cables across 100 racks', () => {
 
     // Tight ArrayBuffer check (zero wasted tail for zero-copy transfer)
     expect(geo.vertices.byteLength).toBe(geo.vertices.buffer.byteLength);
-    expect(getPackedGeometryTransferables(geo)).toHaveLength(7);
+    expect(geo.physical?.length).toBe(TOTAL_CABLES*7);
+    expect(getPackedGeometryTransferables(geo)).toHaveLength(8);
 
     // Performance guard: 5,000 cables should route well under 500ms even under heavy CI contention
     expect(elapsedMs).toBeLessThan(500);

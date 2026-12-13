@@ -1,3 +1,6 @@
+import {physicalProfile} from '../../core/catalog/physicalProfiles';
+import {chassis} from '../../core/domain/hardware';
+import type {RackModel as StoredRack} from '../../core/persistence/schemas';
 import { organizerKind } from './organizerGeometry';
 // ============================================================================
 // Parametric World Geometry Engine (100% Pure Headless TypeScript)
@@ -67,6 +70,7 @@ export const TOP_TRAY_Y_OFFSET_PX = -48;
 // ---------------------------------------------------------------------------
 
 export interface RackWorldRect {
+  readonly cabinet?:import('../cabling/measureRoute').Cabinet;
   readonly rackId: string;
   readonly x: number;
   readonly y: number;
@@ -79,6 +83,8 @@ export interface RackWorldRect {
 }
 
 export interface DeviceWorldRect {
+  readonly bodyMm?:number;
+  readonly depthMm?:number;
   readonly instanceId: string;
   readonly rackId: string;
   readonly x: number;
@@ -372,9 +378,18 @@ export function buildWorldGeometryIndex(
   const portsByKey = new Map<string, PortWorldPosition>();
   const rackOrder: string[] = new Array<string>(racks.length);
 
+  let rowStart=0;
   for (let rIdx = 0; rIdx < racks.length; rIdx++) {
     const rack = racks[rIdx]!;
-    const rackRect = computeRackWorldRect(rack, firstRackIndex + rIdx);
+    const stored=rack as StoredRack;
+    const pos=stored.extensions?.studioFloor as {x:number;y:number;turn:number}|undefined;
+    const pose=pos&&[pos.x,pos.y,pos.turn].every(Number.isFinite)?{...pos,room:stored.locationId??''}:undefined;
+    const width=rack.widthMm||600;
+    const leftInset=stored.extensions?.leftInset,rightInset=stored.extensions?.rightInset;
+    const cabinet={id:rack.id,width,leftInset:typeof leftInset==='number'?leftInset:undefined,
+      rightInset:typeof rightInset==='number'?rightInset:undefined,depth:rack.depthMm||1000,height:rack.totalU*44.45,rowCenter:rowStart+width/2,pose};
+    rowStart+=width;
+    const rackRect = {...computeRackWorldRect(rack, firstRackIndex + rIdx),cabinet};
     racksById.set(rack.id, rackRect);
     rackOrder[rIdx] = rack.id;
 
@@ -396,6 +411,8 @@ export function buildWorldGeometryIndex(
         catalogItem
           ? {
               ...deviceRect,
+              bodyMm:physicalProfile(catalogItem)?.widthMm??442,
+              depthMm:chassis(device).depth??catalogItem.depthMm,
               category: catalogItem.category,
               organizerMode: resolveOrganizerMode(catalogItem),
             }

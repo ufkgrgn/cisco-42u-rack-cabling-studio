@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
+  Network, Map as FloorIcon, AlertTriangle,
   Layers, Cable, ChartNoAxesCombined, LayoutGrid,
   PanelLeft,
   PanelRight,
@@ -26,8 +26,8 @@ export interface ToolbarProps {
   isRightDrawerOpen?: boolean;
   onToggleLeftDrawer?: () => void;
   onToggleRightDrawer?: () => void;
-  renderMode?: '2d' | '3d';
-  onChangeRenderMode?: (mode: '2d' | '3d') => void;
+  renderMode?: '2d' | 'topology' | 'floor' | '3d';
+  onChangeRenderMode?: (mode: '2d' | 'topology' | 'floor' | '3d') => void;
 }
 
 function nextRackId(racks: readonly RackModel[]): { id: string; num: number } {
@@ -240,9 +240,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <button key={face} onClick={() => handleFaceToggle(face)} aria-pressed={activeFace === face} className="capitalize">{face}</button>)}
       </div>}
       <div className="studio-segment" role="group" aria-label="Viewport Mode">
-        {(['2d','3d'] as const).map(view =>
+        {(['2d','topology','floor','3d'] as const).map(view =>
           <button key={view} data-testid={'toolbar-mode-' + view} aria-pressed={renderMode === view}
-            onClick={() => onChangeRenderMode?.(view)}>{view.toUpperCase()}</button>)}
+            aria-label={view==='topology'?'Topology':view==='floor'?'Floor plan':view.toUpperCase()}
+            title={view==='topology'?'Topology':view==='floor'?'Floor plan':view.toUpperCase()}
+            onClick={() => onChangeRenderMode?.(view)}>{view==='topology'?<><Network/><span>Topology</span></>:view==='floor'?<><FloorIcon/><span>Floor plan</span></>:view.toUpperCase()}</button>)}
       </div>
       {viewportTier === 'tablet' && (
         <button data-testid="tablet-toggle-right-drawer" aria-label="Toggle Inspector Drawer"

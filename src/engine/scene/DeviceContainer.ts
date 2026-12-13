@@ -1,3 +1,5 @@
+import {extraWatts} from '../../core/domain/hardware';
+import {hardwareArtwork} from './HardwareArtwork';
 import {poeLoad,portInfo,vlanColor} from '../../core/domain/workspaceAnalysis';
 import { drawDigits, patchStrips, portNumber } from './PortLegend';
 // ============================================================================
@@ -55,6 +57,15 @@ export class DeviceContainer extends Container {
     this.sockets?.destroy({context:false});
     this.sockets=undefined;
   }
+  private hardware?:Graphics;
+  private refreshHardware(){
+    this.hardware?.destroy();
+    this.hardware=hardwareArtwork(this.instance,this.catalogItem,this.activeFace);
+    if(this.hardware){
+      this.hardware.visible=this.currentLOD!==LODTier.OVERVIEW;
+      this.addChildAt(this.hardware,this.getChildIndex(this._selectionBorder));
+    }
+  }
   private _resolvedPorts: ResolvedDevicePort[] = [];
 
   constructor(instance: DeviceInstance, catalogItem: DeviceCatalogItem, private readonly guides?: Container) {
@@ -78,6 +89,7 @@ export class DeviceContainer extends Container {
 
     this.buildOverview();
     this.buildStandard();
+    this.refreshHardware();
     // Lazy DETAILED build: do NOT eagerly build detailedView in constructor
 
     // Default to standard view
@@ -113,7 +125,9 @@ export class DeviceContainer extends Container {
    */
   public updateInstance(instance: DeviceInstance): void {
     const faceChanged = this._instance.face !== instance.face || this._instance.customLabel !== instance.customLabel;
+    const changed=this._instance!==instance;
     this._instance = instance;
+    if(changed&&!faceChanged)this.refreshHardware();
     if (faceChanged) {
       this.rebuildFaceViews();
     }
@@ -189,6 +203,7 @@ export class DeviceContainer extends Container {
     }
     this.clearDetailedView();
     this.buildStandard();
+    this.refreshHardware();
     this.setLOD(this.currentLOD ?? LODTier.STANDARD, true, true);
   }
 
@@ -199,6 +214,7 @@ export class DeviceContainer extends Container {
       return;
     }
     this.currentLOD = tier;
+    if(this.hardware)this.hardware.visible=tier!==LODTier.OVERVIEW;
     if(this.micro)this.micro.visible=tier===LODTier.MICRO;
     switch (tier) {
       case LODTier.OVERVIEW:
@@ -266,7 +282,8 @@ export class DeviceContainer extends Container {
       if (this.heat) this.heat.visible = false;
       return;
     }
-    const watts = this.instance.powerWatts ?? this.catalogItem.powerWatts;
+    const base=this.instance.powerWatts??this.catalogItem.powerWatts;
+    const watts=base===undefined?undefined:base+extraWatts(this.instance);
     if (!this.heat) this.heat = this.addChildAt(new Graphics(), this.children.length - 1);
     this.heat.visible = true;
     this.heat.clear();
@@ -293,6 +310,8 @@ export class DeviceContainer extends Container {
     this.heat.rect(24, 1, 480, this.heightPx - 2).fill({color, alpha:.34})
       .rect(24, this.heightPx - 4, 480 * load, 3).fill({color});
   }
+
+  public get selectionBorder() { return this._selectionBorder; }
 
   public setSelected(selected: boolean, zoom = 1): void {
     if (!selected && !this._isSelected) return;

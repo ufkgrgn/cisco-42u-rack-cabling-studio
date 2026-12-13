@@ -33,7 +33,8 @@ export interface CommandPaletteProps {
   onClose: () => void;
   onOpenNetBoxImport?: () => void;
   onSwitchFace?: (face: 'front' | 'rear') => void;
-  renderMode?: '2d' | '3d';
+  renderMode?: '2d' | 'topology' | 'floor' | '3d';
+  onShowPlan?:(view:'floor'|'topology')=>void;
   onToggleRenderMode?: () => void;
 }
 
@@ -64,7 +65,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenNetBoxImport,
   onSwitchFace,
   renderMode = '2d',
-  onToggleRenderMode,
+  onToggleRenderMode,onShowPlan,
 }) => {
   const project = useProjectStore((s) => s.project);
   const canUndo = useHistoryStore((s) => s.canUndo);
@@ -165,6 +166,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onToggleRenderMode?.();
         },
       },
+      ...(['topology','floor'] as const).map(view=>({
+        id:'view-'+view,category:'Command' as const,title:view==='floor'?'Floor plan':'Topology',
+        subtitle:'Open project diagram',keywords:'rack map network vlan floor room',execute:()=>onShowPlan?.(view)
+      })),
       ...((['realistic', 'schematic', 'bundled', 'hidden'] as const).map((viewMode: CableViewMode) => ({
         id: `cmd-cable-view-${viewMode}`,
         category: 'Command' as const,
@@ -276,7 +281,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
 
     return [...commands, ...rackItems, ...deviceItems];
-  }, [project, canUndo, canRedo, theme, currentFace, renderMode, cycleTheme, onOpenNetBoxImport, onSwitchFace, onToggleRenderMode]);
+  }, [project, canUndo, canRedo, theme, currentFace, renderMode, cycleTheme, onOpenNetBoxImport, onSwitchFace, onToggleRenderMode,onShowPlan]);
 
   const filteredItems = useMemo(() => {
     const trimmed = query.trim().toLowerCase();

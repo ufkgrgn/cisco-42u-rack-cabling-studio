@@ -559,7 +559,16 @@ export function traceCircuitFromCable(
   catalogResolver?: CatalogResolverInput,
   options: CircuitTraceOptions = {}
 ): CircuitTraceResult {
-  const graph = buildTraceGraph(project, catalogResolver);
+  return traceInGraph(project,buildTraceGraph(project,catalogResolver),cableId,options);
+}
+
+// A single index for the entire diagram, including passive pass-throughs.
+export function circuitIndex(project:ProjectModel,resolver:CatalogResolverInput){
+  const graph=buildTraceGraph(project,resolver);
+  return (id:string)=>traceInGraph(project,graph,id,{});
+}
+
+function traceInGraph(project:ProjectModel,graph:TraceGraph,cableId:string,options:CircuitTraceOptions):CircuitTraceResult {
   const startCable = graph.cablesById.get(cableId);
 
   if (!startCable) {

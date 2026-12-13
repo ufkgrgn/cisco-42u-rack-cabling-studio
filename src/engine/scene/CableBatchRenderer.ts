@@ -7,6 +7,7 @@
 //   - O(1) hovered/selected cable glow overlay without touching base batches
 // ============================================================================
 
+import {readMetrics} from '../../core/domain/physicalCable';
 import { Container, DestroyOptions, Graphics } from 'pixi.js';
 import type { CableViewMode } from '../cabling/types';
 import { CableSleeve } from './CableSleeve';
@@ -35,9 +36,11 @@ export interface CableRenderBatchData {
   colors: Uint32Array;
   bounds: Float32Array;
   lengthMeters: Float32Array;
+  physical?:Float32Array;
   categoryCodes: Uint8Array;
   cableIds: string[];
   rackIds: string[];
+  diameter?:(id:string)=>number;
   bundleEligible?: (id:string)=>boolean;
   continuations?: Set<number>;
   appearance?: (id:string)=>CableAppearance|undefined;
@@ -81,7 +84,7 @@ interface RackAccumulation {
   maxY: number;
   cableCount: number;
   vertexCount: number;
-  /** Bucketed by (color * 4 + widthClass) to minimize GPU stroke draw calls */
+  /** Bucketed by (color * 128 + widthClass) to minimize GPU stroke draw calls */
   buckets: Map<number, number[]>;
 }
 
@@ -107,7 +110,14 @@ function getWidthClassForCategory(categoryCode: number): number {
   }
 }
 
+// Quantize diameters to half pixels. Keep the low two bits for connector style.
+function widthKey(data:CableRenderBatchData,i:number,category:number){
+  const base=getWidthClassForCategory(category);
+  const mm=data.diameter?.(data.cableIds[i]!);
+  return mm && Number.isFinite(mm) && mm>0 ? base+4*Math.min(16,Math.max(2,Math.round(mm*2))):base;
+}
 function getStrokeWidthForClass(widthClass: number): number {
+  if(widthClass>=4)return Math.floor(widthClass/4)/2;
   switch (widthClass) {
     case 2:
       return 3.0;
@@ -133,6 +143,13 @@ export class CableBatchRenderer extends Container {
   private filter?: ReadonlySet<string>;
 
   private showLabels=true;
+  private labelBlocked=false;
+  public blockLabel(value:boolean) {
+    if(value===this.labelBlocked)return;
+    this.labelBlocked=value;
+    if(value && this.sleeve)this.sleeve.visible=false;
+    else if(this.sleeveTarget && this._data)this.sleeve?.place(this._data,this.sleeveTarget.index,this.sleeveTarget.caption,this._lastViewport);
+  }
   public setLabels(show:boolean) {
     this.showLabels=show;
     this._renderHighlightOverlay();
@@ -147,6 +164,11 @@ export class CableBatchRenderer extends Container {
   private _data: CableRenderBatchData | null = null;
   private _cableIndexById = new Map<string, number>();
   private _batches = new Map<string, RackCableBatch>();
+  public routeMetrics(id:string){
+    const idx=this._cableIndexById.get(id),data=this._data;
+    if(idx===undefined||!data?.physical||data.continuations?.has(idx))return;
+    return readMetrics(data.physical,idx);
+  }
   public routedLength(id: string): number | undefined {
     const idx = this._cableIndexById.get(id);
     return idx === undefined || this._data?.continuations?.has(idx) ? undefined : this._data?.lengthMeters[idx];
@@ -369,8 +391,8 @@ export class CableBatchRenderer extends Container {
 
       const color = (colors[i] ?? 0x38bdf8) & 0xffffff;
       const categoryCode = i < categoryCodes.length ? (categoryCodes[i] ?? 0) : 0;
-      const widthClass = getWidthClassForCategory(categoryCode);
-      const bucketKey = color * 4 + widthClass;
+      const widthClass = widthKey(data,i,categoryCode);
+      const bucketKey = color * 128 + widthClass;
 
       let bucket = acc.buckets.get(bucketKey);
       if (!bucket) {
@@ -397,8 +419,8 @@ export class CableBatchRenderer extends Container {
       g.label = `CableBatch:${rackId}`;
 
       for (const [bucketKey, indices] of acc.buckets.entries()) {
-        const widthClass = bucketKey % 4;
-        const color = Math.floor(bucketKey / 4);
+        const widthClass = bucketKey % 128;
+        const color = Math.floor(bucketKey / 128);
         const width = getStrokeWidthForClass(widthClass);
 
         for (let m = 0; m < indices.length; m++) {
@@ -420,7 +442,7 @@ export class CableBatchRenderer extends Container {
           cap: 'round',
           join: 'round',
         });
-        if (widthClass === 0) {
+        if (widthClass%4 === 0) {
           let hasBoots = false;
           for (const idx of indices) {
             const start = vertexOffsets[idx]! * 2;
@@ -475,7 +497,7 @@ export class CableBatchRenderer extends Container {
    */
   public updateViewport(bounds: CableViewportBounds, lodTier: LODTier, budgetMs = 2): void {
     this._lastViewport = bounds;
-    if (this.sleeveTarget && this._data) this.sleeve?.place(this._data,this.sleeveTarget.index,this.sleeveTarget.caption,bounds);
+    if (!this.labelBlocked && this.sleeveTarget && this._data) this.sleeve?.place(this._data,this.sleeveTarget.index,this.sleeveTarget.caption,bounds);
     if (this._currentLOD !== lodTier) {
       this._currentLOD = lodTier;
       this._applyLODVisuals(lodTier);
@@ -602,7 +624,7 @@ export class CableBatchRenderer extends Container {
       for (const [key, ids] of batch.buckets) {
         for (let i=0; i<ids.length; i+=8) {
           const group = ids.length <= 8 ? ids : ids.slice(i,i+8);
-          draw(finish, data, group, Math.floor(key / 4), getStrokeWidthForClass(key % 4));
+          draw(finish, data, group, Math.floor(key / 128), getStrokeWidthForClass(key % 128));
           remaining -= group.length;
           if (remaining > 0) yield;
         }
@@ -696,7 +718,7 @@ export class CableBatchRenderer extends Container {
       const caption=this._data.appearance?.(target)?.caption ?? target;
       this.sleeveTarget={index,caption};
       this.sleeve ??= (this.markerLayer ?? this).addChild(new CableSleeve());
-      this.sleeve.place(this._data,index,caption,this._lastViewport);
+      if(!this.labelBlocked)this.sleeve.place(this._data,index,caption,this._lastViewport);
     }
   }
 
@@ -717,7 +739,7 @@ export class CableBatchRenderer extends Container {
     const { vertices, colors, categoryCodes } = data;
     const color = (colors[idx] ?? 0x38bdf8) & 0xffffff;
     const categoryCode = idx < categoryCodes.length ? (categoryCodes[idx] ?? 0) : 0;
-    const baseWidth = getStrokeWidthForClass(getWidthClassForCategory(categoryCode));
+    const baseWidth = getStrokeWidthForClass(widthKey(data,idx,categoryCode));
     const startFloat = vOffset * 2;
     const overlay = this.overlayGraphics;
     const ends = data.continuations?.has(idx) ? [startFloat] : [startFloat,startFloat+(vCount-1)*2];

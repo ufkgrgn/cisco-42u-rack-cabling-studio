@@ -2,6 +2,10 @@
 // DragManager: Drag Lifecycle, Snapping & AABB Collision Engine
 // ============================================================================
 
+import { blockCommand,type DeviceBlock } from '../../core/history/commands/DeviceBlock';
+import { useSelectionStore } from '../../core/state/selectionStore';
+import { DeviceContainer } from '../scene/DeviceContainer';
+import { LODTier } from '../scene/types';
 import { Graphics } from 'pixi.js';
 import { DragGhost } from './DragGhost';
 import { SceneGraph } from '../scene/SceneGraph';
@@ -14,6 +18,7 @@ import { catalogRegistry } from '../../core/catalog/catalogRegistry';
 import { checkAABBOverlap } from '../../core/placement';
 
 export interface DragState {
+  block?:DeviceBlock;
   originU?: number;
   isActive: boolean;
   catalogItem: DeviceCatalogItem;
@@ -23,6 +28,30 @@ export interface DragState {
 }
 
 export class DragManager {
+  private previews:DeviceContainer[]=[];
+  private groupOutline=new Graphics();
+  private lastSlot='';
+  private columns:RackContainer[]=[];
+  private clearPreview(){
+    for(const p of this.previews)p.destroy({children:true});
+    this.lastSlot='';
+    this.groupOutline.clear();
+    this.previews=[];
+    this.columns=[];
+  }
+
+  private conflict(rack:RackContainer,u:number,height:number){
+    const {block,face,instanceId}=this._state!;
+    if(!block)return this.checkCollision(rack,u,height,instanceId,face);
+    const col=this.columns.indexOf(rack);
+    for(const {device,du,dx} of block.entries){
+      const target=this.columns[col+dx];
+      if(!target)return {hasCollision:true,reason:'OUTSIDE RACK GROUP'};
+      const result=this.checkCollision(target,u+du,device.uHeight,undefined,device.face);
+      if(result.hasCollision)return result;
+    }
+    return {hasCollision:false,reason:undefined};
+  }
   public guidesEnabled=true;
   public smartSnap=true;
 
@@ -30,9 +59,9 @@ export class DragManager {
   public snap(rack:RackContainer,u:number,height:number):number {
     const start=Math.max(1,Math.min(rack.totalU-height+1,u));
     if(!this.smartSnap || !this._state)return start;
-    const {face,instanceId}=this._state;
+
     for(const delta of [0,-1,1,-2,2]){
-      if(!this.checkCollision(rack,start+delta,height,instanceId,face).hasCollision)return start+delta;
+      if(!this.conflict(rack,start+delta,height).hasCollision)return start+delta;
     }
     return start;
   }
@@ -48,6 +77,7 @@ export class DragManager {
     this._bridge = bridge;
     this.guides.label='UnitAlignment';
     this._ghost = new DragGhost();
+    this._ghost.addChild(this.groupOutline);
     this._sceneGraph.interactionLayer.addChild(this.guides,this._ghost);
 
     this._registerBridgeEvents();
@@ -62,13 +92,19 @@ export class DragManager {
   }
 
   public startDrag(params: {
+    block?:DeviceBlock;
     originU?: number;
     catalogItem: DeviceCatalogItem;
     instanceId?: string;
     sourceRackId?: string;
     face?: 'front' | 'rear';
   }): void {
+    this.clearPreview();
+    const nodes=this._sceneGraph.rackContainers;
+    this.columns=params.block?this._bridge.getProjectState().project.racks.map(r=>nodes.get(r.id)!):[...nodes.values()];
+    const block=params.block;
     this._state = {
+      block,
       isActive: true,
       originU: params.originU,
       catalogItem: params.catalogItem,
@@ -76,6 +112,23 @@ export class DragManager {
       sourceRackId: params.sourceRackId,
       face: params.face ?? this._sceneGraph.activeFace,
     };
+    const original=params.sourceRackId && params.instanceId
+      ? nodes.get(params.sourceRackId)?.deviceMap.get(params.instanceId)?.instance : undefined;
+    const entries=block?.entries ?? [{device:original ?? {instanceId:'preview',rackId:'',startU:1,
+      catalogId:params.catalogItem.id,uHeight:params.catalogItem.u,face:this._state.face}}];
+    // Limit transient scene nodes on full-site selections. Every remaining unit
+    // is drawn in the single outline batch at its actual rack offset.
+    for(const {device} of entries.slice(0,48)){
+      const item=catalogRegistry.get(device.catalogId)??params.catalogItem;
+      const preview=new DeviceContainer(device,item);
+      preview.alpha=.72;
+      preview.setActiveFace(this._sceneGraph.activeFace);
+      const tier=entries.length>12?LODTier.STANDARD:this._sceneGraph.lodManager.currentTier;
+      preview.setLOD(tier);
+      if(tier===LODTier.MICRO)preview.showMicro();
+      this.previews.push(preview);
+      this._ghost.addChildAt(preview,0);
+    }
     this._ghost.show();
   }
 
@@ -85,8 +138,11 @@ export class DragManager {
     const uHeight = this._state.catalogItem.u || 1;
     const targetRack = this.findTargetRack(worldX, worldY);
 
-    this.guides.clear();
     if (!targetRack) {
+      this.lastSlot='';
+      this.groupOutline.clear();
+      this.guides.clear();
+      for(const [i,p] of this.previews.entries())p.visible=i===0;
       // Free floating outside racks
       this._ghost.position.set(worldX - 264, worldY - (uHeight * 32) / 2);
       this._ghost.updateVisuals({
@@ -107,10 +163,15 @@ export class DragManager {
 
     const endU = targetRack.totalU - slotFromTop;
     const startU = endU - uHeight + 1;
+    const key=targetRack.rackId+'|'+startU;
+    if(key===this.lastSlot)return;
+    this.lastSlot=key;
+    this.guides.clear();
+    this.groupOutline.clear();
     const clampedStartU = this.snap(targetRack,startU,uHeight);
 
     // AABB Unit Interval Collision Detection
-    const collision = this.checkCollision(targetRack, clampedStartU, uHeight, this._state.instanceId, this._state.face);
+    const collision = this.conflict(targetRack,clampedStartU,uHeight);
 
     // Snapped position
     const snappedWorldX = targetRack.x + 53;
@@ -128,6 +189,26 @@ export class DragManager {
           this.guides.moveTo(rack.x,yy).lineTo(rack.x+rack.rackWidth,yy).stroke({color,width:1.8});
         }
       }
+    }
+    const col=this.columns.indexOf(targetRack);
+    const entries=this._state.block?.entries;
+    for(let i=0;i<(entries?.length??1);i++){
+      const p=this.previews[i];
+      const entry=this._state.block?.entries[i];
+      const rack=this.columns[col+(entry?.dx??0)];
+      if(p)p.visible=!!rack;
+      if(!rack)continue;
+      const h=entry?.device.uHeight??uHeight;
+      const x=rack.x-targetRack.x,y=rack.y+32+(rack.totalU-clampedStartU-(entry?.du??0)-h+1)*32-snappedWorldY;
+      if(i>0)this.groupOutline.rect(x,y,528,h*32);
+      if(!p)continue;
+      p.position.set(x,y);
+      p.alpha=collision.hasCollision?.48:.76;
+      p.tint=collision.hasCollision?0xff9191:0xffffff;
+    }
+    if(entries && entries.length>1){
+      const color=collision.hasCollision?0xf87171:0x4fedb2;
+      this.groupOutline.fill({color,alpha:.18}).stroke({color,width:2});
     }
     this._ghost.position.set(snappedWorldX, snappedWorldY);
     this._ghost.updateVisuals({
@@ -161,10 +242,19 @@ export class DragManager {
       const slotFromTop = Math.round((cursorTopY - railTopY) / 32);
       const clampedStartU = this.snap(targetRack,targetRack.totalU-slotFromTop-uHeight+1,uHeight);
 
-      const collision = this.checkCollision(targetRack, clampedStartU, uHeight, this._state.instanceId, this._state.face);
+      const collision = this.conflict(targetRack,clampedStartU,uHeight);
 
       if (!collision.hasCollision) {
-        if (this._state.instanceId) {
+        if(this._state.block){
+          const plan=blockCommand(this._state.block,this._bridge.getProjectState().project,targetRack.rackId,clampedStartU);
+          if(plan){
+            const result=this._bridge.dispatchCommand(plan.cmd);
+            if(result.success){
+              useSelectionStore.getState().setActiveRack(targetRack.rackId);
+              useSelectionStore.getState().selectGroup('device',plan.ids);
+            }else this._bridge.emit('placement:error',{reason:result.error??'Placement failed'});
+          }
+        }else if (this._state.instanceId) {
           // Move existing device
           this._bridge.dispatchCommand(
             new MoveDeviceCommand({
@@ -190,6 +280,7 @@ export class DragManager {
       }
     }
 
+    this.clearPreview();
     this._ghost.hide();
     this._state = null;
     this.guides.clear();
@@ -197,6 +288,7 @@ export class DragManager {
   }
 
   public cancelDrag(): void {
+    this.clearPreview();
     if (this._ghost) this._ghost.hide();
     this._state = null;
     this.guides.clear();
@@ -206,6 +298,7 @@ export class DragManager {
   public destroy(): void {
     this.cancelDrag();
     this.guides.destroy();
+    this.groupOutline.destroy();
     this._unsubBridge.forEach((unsub) => unsub());
     this._unsubBridge = [];
   }
@@ -248,6 +341,8 @@ export class DragManager {
     }
 
     for (const dev of rack.deviceMap.values()) {
+      const block=this._state?.block;
+      if(block && !block.copy && block.keys.has(dev.instance.instanceId))continue;
       if (dev.instance.instanceId === movingInstanceId) continue;
       if (dev.instance.face !== face) continue;
 

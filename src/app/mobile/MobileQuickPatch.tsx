@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   XCircle,
 } from 'lucide-react';
+import {cableNumbering} from '../../core/domain/cableLabels';
 import { useProjectStore } from '../../core/state/projectStore';
 import { useHistoryStore } from '../../core/state/historyStore';
 import { AddCableCommand } from '../../core/history/commands/AddCableCommand';
@@ -310,7 +311,7 @@ export const MobileQuickPatch: React.FC<MobileQuickPatchProps> = ({ initialSourc
     const lengthMeters = Number.isFinite(parsedLength) && parsedLength >= 0 ? parsedLength : 1.5;
 
     const cable: CableRun = {
-      id: `cable-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: cableNumbering(useProjectStore.getState().getIndexes().cableById)(),
       from: {
         rackId: srcRack.id,
         deviceInstanceId: srcDevice.instanceId,

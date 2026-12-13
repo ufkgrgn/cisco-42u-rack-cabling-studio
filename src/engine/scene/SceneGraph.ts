@@ -1,3 +1,4 @@
+import {stackArtwork} from './HardwareArtwork';
 import {LODTier} from './types';
 // ============================================================================
 // SceneGraph: Root Spatial Multi-Rack Coordinator
@@ -55,6 +56,12 @@ export class SceneGraph {
     this.lodManager = new LODManager();
   }
 
+  private stacks?:ReturnType<typeof stackArtwork>;
+  private syncStacks(){
+    this.stacks?.destroy();
+    this.stacks=stackArtwork(this.rackContainers,this.activeFace);
+    if(this.stacks)this.cableBatchRenderer.addChild(this.stacks);
+  }
   public activeFace: 'front' | 'rear' = 'front';
 
   public setActiveFace(face: 'front' | 'rear'): void {
@@ -63,6 +70,7 @@ export class SceneGraph {
     for (const container of this.rackContainers.values()) {
       container.setActiveFace(face);
     }
+    this.syncStacks();
     this.lodDirty = true;
   }
 
@@ -113,6 +121,7 @@ export class SceneGraph {
         this.rackModels.set(container, rackModel);
       }
     });
+    this.syncStacks();
   }
 
   public setCableGeometry(geometry: CableRenderBatchData | null): void {
@@ -169,6 +178,7 @@ export class SceneGraph {
       this.lodManager.currentTier,
       Math.max(0, detailBudgetMs - (performance.now() - started))
     );
+    if(this.stacks)this.stacks.visible=this.lodManager.currentTier!==LODTier.OVERVIEW;
     const cables = this.cableBatchRenderer.getStats();
 
     return {

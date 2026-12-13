@@ -1,5 +1,7 @@
 import { DeviceCatalogItem } from '../types';
+import { withPhysicalProfile } from './physicalProfiles';
 import { CISCO_DEVICES } from './data/ciscoDevices';
+import { CISCO_DATACENTER_DEVICES } from './data/ciscoDatacenterDevices';
 import { SERVER_DEVICES } from './data/serverDevices';
 import { CABINET_MODELS } from './data/cabinetModels';
 import { ACCESSORIES } from './data/accessories';
@@ -21,7 +23,7 @@ import {
 
 export { TRANSCEIVERS };
 
-const legacyItems = legacyCatalog as DeviceCatalogItem[];
+const legacyItems = (legacyCatalog as DeviceCatalogItem[]).map(withPhysicalProfile);
 const legacyBySku = new Map(legacyItems
   .filter((item) => item.modelTag && item.ports.length && item.ports.every((port) => port.xPct !== undefined))
   .map((item) => [item.modelTag!.toLowerCase(), item]));
@@ -44,7 +46,7 @@ function alignSwitchFaceplate(item: DeviceCatalogItem): DeviceCatalogItem {
 
 // Include switch SKUs available only in the v1 library, keeping canonical IDs for duplicates.
 const skuKey = (item: DeviceCatalogItem) => (item.modelTag || item.name).toUpperCase().split(' ')[0]!;
-const knownModels = new Set(CISCO_DEVICES.map(skuKey));
+const knownModels = new Set([...CISCO_DEVICES, ...CISCO_DATACENTER_DEVICES].map(skuKey));
 const additionalSwitches = legacyItems.filter(item => {
   if (item.manufacturer !== 'Cisco' || !['switch','fiber-switch','compact'].includes(item.category)) return false;
   const sku = skuKey(item);
@@ -61,6 +63,7 @@ const additionalSwitches = legacyItems.filter(item => {
 // Master built-in catalog list containing all authoritative hardware definitions
 export const BUILT_IN_CATALOG: DeviceCatalogItem[] = [
   ...CISCO_DEVICES.map(alignSwitchFaceplate),
+  ...CISCO_DATACENTER_DEVICES,
   ...additionalSwitches,
   ...SERVER_DEVICES,
   ...CABINET_MODELS,

@@ -5,10 +5,10 @@ import { CommandPalette } from './components/CommandPalette';
 import { NetBoxImportModal } from './components/NetBoxImportModal';
 import { useTheme } from './hooks/useTheme';
 import { useViewportTier } from './hooks/useViewportTier';
-import { setupKeyboardShortcuts, useHistoryStore } from '../core/state/historyStore';
+import { setupKeyboardShortcuts } from '../core/state/historyStore';
 import { useProjectPersistence } from './hooks/useProjectPersistence';
 import { useProjectStore } from '../core/state/projectStore';
-import { useSelectionStore } from '../core/state/selectionStore';
+import {openProjectTab,useTabs} from './components/ProjectTabs';
 import {
   exportProjectToJson,
   exportProjectToLegacyV1Json,
@@ -33,12 +33,12 @@ function triggerDownload(filename: string, content: string): void {
 export const App: React.FC = () => {
   const { theme, cycleTheme } = useTheme();
   const tier = useViewportTier();
-  const setProject = useProjectStore((s) => s.setProject);
+  const tabKey=useTabs(s=>s.active);
   const persistenceStatus = useProjectPersistence();
 
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isNetBoxModalOpen, setIsNetBoxModalOpen] = useState(false);
-  const [renderMode, setRenderMode] = useState<'2d' | '3d'>('2d');
+  const [renderMode, setRenderMode] = useState<'2d' | 'topology' | 'floor' | '3d'>('2d');
   const [appNotice, setAppNotice] = useState<{ kind: 'error' | 'info'; message: string } | null>(
     null
   );
@@ -90,10 +90,7 @@ export const App: React.FC = () => {
 
         const res = await importProjectFromJson(content);
         if (res.success && res.project) {
-          setProject(res.project);
-          useSelectionStore.getState().setActiveRack(res.project.activeRackId);
-          useSelectionStore.getState().clearSelection();
-          useHistoryStore.getState().clearHistory();
+          openProjectTab(res.project);
           showNotice('info', `Imported ${res.project.name}`);
         } else {
           const msg =
@@ -106,7 +103,7 @@ export const App: React.FC = () => {
         showNotice('error', `Import failed: ${msg}`);
       }
     },
-    [setProject, showNotice]
+    [showNotice]
   );
 
   const handleImportFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -179,7 +176,7 @@ export const App: React.FC = () => {
   return (
     <>
       {tier === 'mobile' ? (
-        <FieldMobileShell
+        <FieldMobileShell key={tabKey}
           onImportProject={handleRequestImportProject}
           onExportProject={handleExportV3}
           onCycleTheme={cycleTheme}
@@ -218,6 +215,7 @@ export const App: React.FC = () => {
         onClose={() => setIsCommandPaletteOpen(false)}
         onOpenNetBoxImport={() => setIsNetBoxModalOpen(true)}
         renderMode={renderMode}
+        onShowPlan={setRenderMode}
         onToggleRenderMode={() => setRenderMode((prev) => (prev === '2d' ? '3d' : '2d'))}
       />
 

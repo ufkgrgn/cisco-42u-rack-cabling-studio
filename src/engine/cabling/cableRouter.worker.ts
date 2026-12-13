@@ -1,6 +1,6 @@
 // ============================================================================
 // Web Worker Entry Point for Off-Main-Thread Cable Auto-Routing
-// Transfers all 7 packed TypedArray buffers zero-copy via Transferable[]
+// Transfers all 8 packed TypedArray buffers zero-copy via Transferable[]
 // ZERO DOM / PixiJS dependencies
 // ============================================================================
 

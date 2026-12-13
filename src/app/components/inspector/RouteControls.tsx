@@ -1,3 +1,4 @@
+import {PhysicalCable} from './PhysicalCable';
 import {useSyncExternalStore} from 'react';
 import type {CableRun} from '../../../core/types';
 import {useProjectStore} from '../../../core/state/projectStore';
@@ -16,7 +17,7 @@ export function RouteControls({cable}:{cable:CableRun}) {
   const needed=cable.measuredLengthMeters || routed;
   const suggested=needed ? stockLength(needed) : undefined;
   return <section className="route-controls">
-    {cable.routingStyle==='structured' && <>
+    {cable.routingStyle==='structured' && <details className="inspector-fold"><summary>Side duct & organizer</summary>
       <label>Side duct<select value={cable.ductSide??'auto'} onChange={e=>edit({ductSide:e.target.value as CableRun['ductSide']})}>
         <option value="auto">Automatic</option><option value="left">Left</option><option value="right">Right</option>
       </select></label>
@@ -30,8 +31,9 @@ export function RouteControls({cable}:{cable:CableRun}) {
       <label><input type="checkbox" checked={cable.extensions?.studioBundle!==false}
         onChange={e=>edit({extensions:{...cable.extensions,studioBundle:e.target.checked}})}/> Bundle parallel runs</label>
       <small>In Cabling, drag the selected cable onto a side duct or organizer.</small>
-    </>}
-    <div>{cable.measuredLengthMeters?'Measured':'Routed'} · {needed ? Number(needed.toFixed(2))+' m' : 'Unavailable'}</div>
+    </details>}
+    {!!cable.measuredLengthMeters&&<div>Measured · {cable.measuredLengthMeters} m</div>}
+    <PhysicalCable cable={cable}/>
     {suggested ? <button disabled={cable.purchaseLengthMeters===suggested} onClick={()=>edit({purchaseLengthMeters:suggested})}>
       {cable.purchaseLengthMeters===suggested?'Purchase length':'Use standard length'} · {suggested} m
     </button> : needed ? <small>Custom length required</small> : null}

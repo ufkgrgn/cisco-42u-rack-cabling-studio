@@ -7,17 +7,18 @@ import { MoveDeviceCommand } from './MoveDeviceCommand';
 import { RemoveDeviceCommand } from './RemoveDeviceCommand';
 import { RemoveCableCommand } from './RemoveCableCommand';
 
-type Action = 'up' | 'down' | 'remove' | 'disconnect';
+type Action = 'move' | 'paste' | 'up' | 'down' | 'remove' | 'disconnect';
 
 // Run existing placement checks and WAL generation against private immutable
 // revisions. Publish only the completed group, including on undo and redo.
 export class GroupCommand extends MacroCommand {
   constructor(private action:Action, private ids:readonly string[]) {
-    super('Group edit', ({up:'Raise',down:'Lower',remove:'Remove',disconnect:'Disconnect'})[action]
+    super('Group edit', ({move:'Move',paste:'Paste',up:'Raise',down:'Lower',remove:'Remove',disconnect:'Disconnect'})[action]
       + ' ' + ids.length + (action==='disconnect' ? ' cables' : ' devices'));
   }
 
   override execute(context:CommandContext) {
+    if (!this.length && (this.action==='move'||this.action==='paste')) return {success:false,error:'Empty selection'};
     if (!this.length) {
       const index = getProjectIndexes(context.projectStore.getState());
       const delta = this.action==='up' ? 1 : -1;

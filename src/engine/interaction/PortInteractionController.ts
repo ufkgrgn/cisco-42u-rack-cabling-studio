@@ -5,6 +5,7 @@
 // ZERO DOM or PixiJS dependencies — 100% unit-testable headless.
 // ============================================================================
 
+import {cableNumbering} from '../../core/domain/cableLabels';
 import {
   buildWorldGeometryIndex,
   computeRackWorldRect,
@@ -116,7 +117,24 @@ export class PortInteractionController {
   private _hoveredCableId: string | null = null;
   private _selectedCableId: string | null = null;
   private _pendingConnection: CableEndpoint | null = null;
-  private _cableIdSeq = 0;
+
+
+  public beginConnection(clickedEndpoint: CableEndpoint, connect = true): PointerDownResult {
+    if (this._disposed) return {action:'none'};
+    this.cancelPending();
+    const selection = useSelectionStore.getState();
+    selection.selectPort(clickedEndpoint);
+    const project = this._bridge.getProjectState().project;
+    const key = getEndpointPortKey(clickedEndpoint);
+    const occupied = getProjectIndexes(project).cablesByDeviceId.get(clickedEndpoint.deviceInstanceId)?.some(c =>
+      getEndpointPortKey(c.from) === key || getEndpointPortKey(c.to) === key);
+    if (!connect || occupied) return { action:'port-select', endpoint:clickedEndpoint };
+    this._pendingConnection = clickedEndpoint;
+    useSelectionStore.getState().startConnection(clickedEndpoint);
+    this._bridge.emit('cabling:pending', { from: clickedEndpoint });
+    this._callbacks.onDirty?.();
+    return { action: 'pending', endpoint: clickedEndpoint };
+  }
   private _disposed = false;
 
   constructor(options: PortInteractionControllerOptions = {}) {
@@ -170,6 +188,7 @@ export class PortInteractionController {
 
     const rackEntries: SpatialEntry<SpatialRTree<PortWorldPosition>>[] = [];
     const layoutsByDevice: PortLayoutCache = new WeakMap();
+    let rowStart=0;
     for (const { rack, index, rect } of layouts) {
       let cached = this._portTreesByRack.get(rack.id);
       if (!cached) {
@@ -189,10 +208,14 @@ export class PortInteractionController {
         tree.load(entries);
         cached = { rack, x: rect.x, geometry: local, tree };
         this._portTreesByRack.set(rack.id, cached);
-        geometry.racksById.set(rack.id, rect);
         for (const [key, device] of local.devicesById) geometry.devicesById.set(key, device);
         for (const device of rack.devices) this._devicesByInstanceId.set(device.instanceId, device);
       }
+      // Local trees are cached independently. Rebase physical centres even when
+      // only the width or ordering of an earlier rack changed.
+      const cabinet=cached.geometry.racksById.get(rack.id)!.cabinet!;
+      geometry.racksById.set(rack.id,{...rect,cabinet:{...cabinet,rowCenter:rowStart+cabinet.width/2}});
+      rowStart+=cabinet.width;
       if (cached.tree.size) {
         rackEntries.push({
           minX: rect.x, minY: rect.y, maxX: rect.x + rect.width, maxY: rect.y + rect.height,
@@ -387,18 +410,7 @@ export class PortInteractionController {
 
       // First click: begin pending connection
       if (!this._pendingConnection) {
-        const selection = useSelectionStore.getState();
-        selection.selectPort(clickedEndpoint);
-        const project = this._bridge.getProjectState().project;
-        const key = getEndpointPortKey(clickedEndpoint);
-        const occupied = getProjectIndexes(project).cablesByDeviceId.get(hitPort.instanceId)?.some(c =>
-          getEndpointPortKey(c.from) === key || getEndpointPortKey(c.to) === key);
-        if (!connect || occupied) return { action:'port-select', endpoint:clickedEndpoint };
-        this._pendingConnection = clickedEndpoint;
-        useSelectionStore.getState().startConnection(clickedEndpoint);
-        this._bridge.emit('cabling:pending', { from: clickedEndpoint });
-        this._callbacks.onDirty?.();
-        return { action: 'pending', endpoint: clickedEndpoint };
+        return this.beginConnection(clickedEndpoint, connect);
       }
 
       if (getEndpointPortKey(this._pendingConnection) === getEndpointPortKey(clickedEndpoint)) {
@@ -443,7 +455,8 @@ export class PortInteractionController {
 
       const category = validation.recommendedCategory;
       const color = validation.recommendedColor ?? defaultColorForCategory(category);
-      const cableId = `cbl-${Date.now()}-${++this._cableIdSeq}`;
+      const ids = getProjectIndexes(this._bridge.getProjectState().project).cableById;
+      const cableId = cableNumbering(ids)();
       const newCable: CableRun = {
         id: cableId,
         from: { ...fromEndpoint },
@@ -470,6 +483,7 @@ export class PortInteractionController {
         };
       }
 
+      this._bridge.emit('cabling:created',{cableId});
       // Connection succeeded — clear pending state cleanly
       this.cancelPending();
       useSelectionStore.getState().select('cable', cableId);

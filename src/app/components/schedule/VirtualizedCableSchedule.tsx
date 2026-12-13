@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowRight, Cable, Search, Trash2, X } from 'lucide-react';
+import { cableLabel } from '../../../core/domain/cableLabels';
+import { endpointTitle } from '../PortReadout';
+import { Plus, Cable, Search, Trash2, X } from 'lucide-react';
 import { stockLength, summarizeStockLengths } from '../../../core/domain/smartPatch';
 import { BulkEditCablesCommand, type CableEditEntry } from '../../../core/history/commands/CablingCommands';
 import { RemoveCableCommand } from '../../../core/history/commands/RemoveCableCommand';
@@ -10,6 +12,7 @@ import type { CableCategory, CableRun } from '../../../core/types';
 import { engineBridge } from '../../../engine/bridge/EngineBridge';
 
 export interface VirtualizedCableScheduleProps {
+  canConnect?: boolean;
   onSelectCable?: (cableId: string) => void;
   itemHeight?: number;
   viewportHeight?: number;
@@ -25,11 +28,12 @@ const CATEGORY_FILTERS: readonly { id: CategoryFilter; label: string }[] = [
   { id: 'power', label: 'Power' },
 ];
 
-const DEFAULT_ITEM_HEIGHT = 64;
+const DEFAULT_ITEM_HEIGHT = 84;
 const DEFAULT_VIEWPORT_HEIGHT = 480;
 const OVERSCAN_ROWS = 3;
 
 export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> = ({
+  canConnect,
   onSelectCable,
   itemHeight = DEFAULT_ITEM_HEIGHT,
   viewportHeight,
@@ -69,6 +73,12 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
       }
       if (!query) return true;
 
+      if (cable.name?.toLowerCase().includes(query) || cableLabel(cable.id).toLowerCase().includes(query)) return true;
+      for (const ep of [cable.from,cable.to]) {
+        const label = endpointTitle(ep,indexes);
+        const device = indexes.deviceById.get(ep.deviceInstanceId);
+        if (('U'+device?.startU+' '+label.model+' '+label.port).toLowerCase().includes(query)) return true;
+      }
       if (cable.id.toLowerCase().includes(query)) return true;
       if (cable.from.portId.toLowerCase().includes(query)) return true;
       if (cable.to.portId.toLowerCase().includes(query)) return true;
@@ -197,11 +207,13 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
             <Cable className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Cable Schedule</span>
+            <span>Cables</span>
           </div>
           <span data-testid="cable-schedule-count" className="text-xs font-mono text-[var(--text-muted)]">
             {totalCount} / {project.cables.length}
           </span>
+          {canConnect && <button className="wire-action" title="Connect with Smart Patch"
+            onClick={()=>engineBridge.emit('cabling:smart',{})}><Plus size={14}/>Connect</button>}
         </div>
 
         {/* Search Input */}
@@ -296,17 +308,10 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
             >
               {visibleCables.map((cable) => {
                 const isSelected = selectedType === 'cable' && selectedId === cable.id;
-                const fromDevice = indexes.deviceById.get(cable.from.deviceInstanceId);
-                const toDevice = indexes.deviceById.get(cable.to.deviceInstanceId);
-                const fromRack = indexes.rackById.get(cable.from.rackId);
-                const toRack = indexes.rackById.get(cable.to.rackId);
-
-                const fromLabel = fromDevice?.customLabel || cable.from.deviceInstanceId;
-                const toLabel = toDevice?.customLabel || cable.to.deviceInstanceId;
                 const routed = engineBridge.routedLength(cable.id);
                 const needed = cable.measuredLengthMeters || routed || cable.lengthMeters;
-                const suggested = needed ? stockLength(needed) : undefined;
-                const undersized = cable.purchaseLengthMeters != null && suggested != null && cable.purchaseLengthMeters < suggested;
+
+                const undersized = cable.purchaseLengthMeters != null && needed != null && cable.purchaseLengthMeters + 1e-5 < needed;
 
                 return (
                   <div
@@ -317,7 +322,7 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                     data-cable-id={cable.id}
                     onClick={() => handleRowSelect(cable.id)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
                         handleRowSelect(cable.id);
                       }
@@ -336,35 +341,30 @@ export const VirtualizedCableSchedule: React.FC<VirtualizedCableScheduleProps> =
                           style={{ backgroundColor: cable.color }}
                         />
                         <span className="font-mono font-semibold text-[var(--text-primary)] truncate">
-                          {cable.id}
+                          <span title={cable.id}>{cable.name?.trim() || cableLabel(cable.id)}</span>
                         </span>
                         <span className="text-xs uppercase px-1.5 py-0.2 rounded bg-[var(--bg-inset)] text-[var(--text-muted)] border border-[var(--border-color)] shrink-0">
                           {cable.category}
                         </span>
-                        {(cable.purchaseLengthMeters != null || cable.lengthMeters !== undefined || (routed != null && suggested != null)) && (
+                        {(cable.purchaseLengthMeters != null || needed != null) && (
                           <span className={`text-xs font-mono shrink-0 ${undersized ? 'text-amber-400' : 'text-[var(--text-muted)]'}`}>
                             {cable.purchaseLengthMeters != null
                               ? `Order ${cable.purchaseLengthMeters}m`
-                              : cable.lengthMeters !== undefined
-                                ? (suggested && suggested !== cable.lengthMeters ? `${cable.lengthMeters}m → ${suggested}m` : `${cable.lengthMeters}m`)
-                                : `~${Number(routed!.toFixed(1))}m → ${suggested}m`}
+                              : (routed && !cable.measuredLengthMeters?'≈ ':'')+Number(needed!.toFixed(2))+' m'}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1 text-xs text-[var(--text-muted)] truncate">
-                        <span className="truncate">
-                          {fromLabel}:{cable.from.portId}
-                        </span>
-                        <ArrowRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
-                        <span className="truncate">
-                          {toLabel}:{cable.to.portId}
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-[var(--text-muted)] truncate font-mono">
-                        {fromRack?.name ?? cable.from.rackId} → {toRack?.name ?? cable.to.rackId}
-                      </div>
+                      {[cable.from,cable.to].map((ep,i)=>{
+                        const label = endpointTitle(ep,indexes);
+                        const device = indexes.deviceById.get(ep.deviceInstanceId);
+                        const rack = indexes.rackById.get(ep.rackId)?.name ?? ep.rackId;
+                        return <div key={i} className="schedule-end" title={rack+' / '+label.model+' / '+label.port}>
+                          <small>{device?'U'+device.startU:i?'B':'A'}</small>
+                          <span>{cable.from.rackId!==cable.to.rackId?rack+' / ':''}{label.model}</span>
+                          <b>{label.port}</b>
+                        </div>;
+                      })}
                     </div>
 
                     <button

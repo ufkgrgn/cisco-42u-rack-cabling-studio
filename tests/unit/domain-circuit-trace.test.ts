@@ -1,4 +1,6 @@
 // @vitest-environment node
+import {graphFor,topology} from '../../src/core/domain/topology';
+import type {ProjectV3} from '../../src/core/persistence/schemas';
 import { describe, it, expect } from 'vitest';
 import {
   traceCircuitFromPort,
@@ -119,6 +121,22 @@ function createInterRackProject(): ProjectModel {
     customCatalog: {},
   };
 }
+
+it('keeps the physical hops and collapses only complete panel circuits in logical mode',()=>{
+  const project=createInterRackProject() as ProjectV3;
+  project.cables[1]!.extensions={allowedVlans:[22,44],trunk:true,portChannel:'Po1',speedMbps:100};
+  const physical=topology(project,k=>CATALOG[k],false);
+  expect(physical.paths).toHaveLength(3);
+  const data=topology(project,k=>CATALOG[k],true);
+  expect(data.nodes).toHaveLength(2);
+  expect(data.paths).toHaveLength(1);
+  expect(data.paths[0]).toMatchObject({vlans:[22,44],trunk:true,channel:'Po1',mbps:100});
+  expect(graphFor(data,'speed',22,true,project).links[0]?.label).toBe('100M');
+  expect(graphFor(data,'aggregation',44,false,project).links[0]?.label).toBe('Po1');
+  expect(graphFor(data,'vlan',55,false,project).nodes).toEqual([]);
+  project.cables.pop();
+  expect(topology(project,k=>CATALOG[k],true).paths).toHaveLength(2);
+});
 
 describe('Domain Engine: Graph-Based Multi-Hop Circuit Tracing (Headless)', () => {
   it('runs without DOM globals', () => {

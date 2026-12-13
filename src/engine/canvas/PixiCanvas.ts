@@ -1,6 +1,12 @@
+import {value} from '../../core/domain/physicalCable';
+import { deviceBlock,type DeviceBlock } from '../../core/history/commands/DeviceBlock';
 import { installRouteDrag } from '../interaction/CableRouteDrag';
 import { BundlePlanner } from '../cabling/bundles';
 import { cableAppearance } from '../scene/CableAppearance';
+import {transition,runPulse} from '../interaction/Feedback';
+import { disconnectTarget } from '../interaction/DisconnectTarget';
+import { getEndpointPortKey } from '../../core/domain/networkRules';
+import { RemoveCableCommand } from '../../core/history/commands/RemoveCableCommand';
 import { getProjectIndexes } from '../../core/state/projectStore';
 import { installGroupPicker } from '../interaction/GroupPicker';
 import { CablePreview } from '../interaction/CablePreview';
@@ -168,7 +174,13 @@ export function buildCableRouteInput(
         const rackRect = geometry.racksById.get(rackId);
         if (rackRect) {
           const guide = organizerIndex.byDeviceId.get(ep.deviceInstanceId);
+          const cabinet=rackRect.cabinet;
+          const level=(y:number)=>cabinet!.height-(y-rackRect.y-32)*44.45/32;
           endpointsByKey[key] = {
+            anchor:cabinet&&deviceRect?{rack:cabinet,
+              x:((point.x-deviceRect.chassisX)/deviceRect.chassisWidth-.5)*(deviceRect.bodyMm??442),
+              y:level(point.y),rear:ep.face==='rear',guide:guide?level(guide.centerY):undefined,
+              recess:deviceRect.face!==ep.face&&deviceRect.depthMm?Math.max(0,cabinet.depth-deviceRect.depthMm):0}:undefined,
             guideY: guide?.centerY,
             x: point.x,
             y: point.y,
@@ -194,6 +206,7 @@ export function buildCableRouteInput(
       const fromKey = registerEndpoint(visible);
       if (!endpointsByKey[fromKey]) continue;
       routeItems.push({
+        minimumBendMm:Number(cable.extensions?.minBend),
         id:cable.id, fromKey, continuation:true, color:cable.color,ductSide:cable.ductSide,
         category:cable.category, routingStyle:cable.routingStyle,
       });
@@ -214,6 +227,7 @@ export function buildCableRouteInput(
       forced.rackId===b?.rackId && forced.face===geometry.activeFace ? forced : undefined;
     const fixedSide=cable.ductSide==='left' || cable.ductSide==='right';
     let organizerYs: number[] | undefined;
+    let rowsMm:readonly [number,number]|undefined;
     let viaSideDuct = false;
     let exits:readonly [number,number]|undefined;
     if (a && b && from && to && a.rackId === b.rackId && cable.routingStyle === 'structured') {
@@ -226,6 +240,13 @@ export function buildCableRouteInput(
       if (!manual && (!fromOrg || !toOrg)) exits=[Math.sign(entry-from.y),Math.sign(exit-to.y)];
       if (fromOrg) entry = fromOrg.centerY;
       if (toOrg) exit = toOrg.centerY;
+      const anchor=endpointsByKey[fromKey]?.anchor;
+      if(anchor){
+        const level=(y:number)=>anchor.rack.height-(y-32)*44.45/32;
+        const fixed=manual?level(manual.y+manual.height/2):undefined;
+        rowsMm=[fixed??level(fromOrg?.centerY??(from.y<=a.y+a.height/2?a.y-2:a.y+a.height+2)),
+          fixed??level(toOrg?.centerY??(to.y<=b.y+b.height/2?b.y-2:b.y+b.height+2))];
+      }
       // A shared organizer is a single routing row; only a D-ring forces the
       // cable out to the rack side channel before it re-enters the organizer.
       const sameOrganizer =
@@ -254,10 +275,14 @@ export function buildCableRouteInput(
       }
     }
     routeItems.push({
-      organizerYs,
+      organizerYs,rowsMm,
+      allowance:cable.extensions?{plugMm:value(cable.extensions.plugMm),bootMm:value(cable.extensions.bootMm),
+        serviceMm:value(cable.extensions.serviceMm),tolerancePct:value(cable.extensions.tolerancePct)}:undefined,
+      trayRiseMm:value(cable.extensions?.trayRiseMm),traySpanMm:value(cable.extensions?.trayMm),
       viaSideDuct,
       ductSide:cable.ductSide,
       id: cable.id,
+      minimumBendMm:Number(cable.extensions?.minBend),
       fromKey,
       toKey,
       color: cable.color,
@@ -315,6 +340,10 @@ export class PixiCanvas {
   private _cachedCanvasRect: DOMRectReadOnly | null = null;
 
   private _isDirty = true;
+  private fade?:()=>void;
+  private pulse?:()=>void;
+  private pulseId?:string;
+  private light?:Graphics;
   private _cableViewMode: CableViewMode = 'realistic';
   private _rafResizeId: number | null = null;
   private _destroyed = false;
@@ -540,6 +569,15 @@ export class PixiCanvas {
     this.markDirty();
   }
 
+  public armBlock(block:DeviceBlock){
+    const item=catalogRegistry.get(block.first.catalogId);
+    if(!item || !this.dragManager || this.sceneGraph?.activeFace!==block.first.face)return false;
+    this.dragPointer=undefined;
+    this.dragManager.startDrag({block,catalogItem:item,face:block.first.face,originU:block.first.startU});
+    this.dragManager.ghost.hide();
+    return true;
+  }
+
   public armPlacement(id: string, duplicate: boolean): void {
     for (const rack of this.sceneGraph?.rackContainers.values() ?? []) {
       const device = rack.deviceMap.get(id);
@@ -586,12 +624,29 @@ export class PixiCanvas {
       };
     };
 
+    this.light = new Graphics().circle(0,0,5).fill({color:0x50eaff,alpha:.25})
+      .circle(0,0,2.8).fill(0x86edff).circle(0,0,1.5).fill(0xffffff);
+    this.light.visible=false;
+    this.worldContainer?.addChild(this.light);
+    this._unsubEvents.push(engineBridge.on('cabling:created',({cableId})=>{this.pulseId=cableId;}));
     const preview = new CablePreview(canvas);
     this.worldContainer?.addChild(preview.line);
     const reset = () => { preview.clear(); this.markDirty(); };
     this._unsubEvents.push(engineBridge.on('cabling:pending',()=>{ reset(); this.drawSelection(); }),engineBridge.on('viewport:change',reset),
       engineBridge.on('device:drag-end',()=>{ this.dragPointer = undefined; this.markDirty(); }),()=>preview.destroy());
-    let gesture: { id: number; x: number; y: number; device?: DeviceContainer; moved: boolean; port: boolean; lastX: number; lastY: number } | undefined;
+    let bin: ReturnType<typeof disconnectTarget> | undefined;
+    const endWire = () => {
+      bin?.remove();
+      bin = undefined;
+      this.portInteraction?.cancelPending();
+      reset();
+    };
+    this._unsubEvents.push(() => bin?.remove(), engineBridge.on('cabling:start',({endpoint})=>{
+      if (this.studioMode === 'analysis' || !this.portInteraction) return;
+      this.portInteraction.beginConnection(endpoint);
+      if (!pickPorts()) this.focusActiveRack(true);
+    }));
+    let gesture: { wire?: boolean; id: number; x: number; y: number; device?: DeviceContainer; moved: boolean; port: boolean; lastX: number; lastY: number } | undefined;
     const pickPorts = () => this.canPickPorts();
     const deviceAt = (worldX: number, worldY: number) => {
       const rack = this.sceneGraph?.findRackAt(worldX, 0, worldY, 0);
@@ -613,10 +668,32 @@ export class PixiCanvas {
       const local = resolveLocalCoords(e);
       const world = this.camera.screenToWorld(local.x, local.y);
       if (gesture?.id === e.pointerId && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 5) {
+        if (!gesture.moved && gesture.port && e.pointerType === 'mouse' && pickPorts()) {
+          gesture.wire = true;
+          const start = this.camera.screenToWorld(local.x+gesture.x-e.clientX,local.y+gesture.y-e.clientY);
+          this.portInteraction.cancelPending();
+          const hit = this.portInteraction.handlePointerDown(start.x,start.y,this.camera.zoom,true,true);
+          if (hit.action === 'port-select' && hit.endpoint && canvas.parentElement) {
+            const key = getEndpointPortKey(hit.endpoint);
+            const attached = getProjectIndexes(engineBridge.getProjectState().project)
+              .cablesByDeviceId.get(hit.endpoint.deviceInstanceId)?.filter(c =>
+                getEndpointPortKey(c.from) === key || getEndpointPortKey(c.to) === key);
+            this.portInteraction.clearHover();
+            if (attached?.length === 1) bin = disconnectTarget(canvas.parentElement,attached[0]!);
+          }
+        }
         if (!gesture.moved && gesture.device && !gesture.device.destroyed && this.dragManager && !this.dragManager.state?.isActive) {
           const { catalogItem, instance } = gesture.device;
+          const s=useSelectionStore.getState();
+          const ids=s.selectedType==='device' && s.group?.includes(instance.instanceId)?s.group:undefined;
+          if(ids && !e.altKey && ids.some(id=>this.positionLocks.has(id))){
+            gesture=undefined;
+            engineBridge.emit('placement:error',{reason:'Unlock the group before moving it'});
+            return;
+          }
+          const block=ids ? deviceBlock(engineBridge.getProjectState().project,ids,instance.instanceId,e.altKey):undefined;
           this.dragManager.startDrag({
-            catalogItem, originU:instance.startU, instanceId:e.altKey ? undefined : instance.instanceId, sourceRackId: instance.rackId, face: instance.face,
+            block,catalogItem, originU:instance.startU, instanceId:e.altKey ? undefined : instance.instanceId, sourceRackId: instance.rackId, face: instance.face,
           });
         }
         gesture.moved = true;
@@ -629,6 +706,16 @@ export class PixiCanvas {
         return;
       }
       if (gesture?.moved && gesture.id === e.pointerId && e.pointerType === 'mouse') {
+        if (gesture.wire) {
+          if (bin) canvas.style.cursor = bin.hit(e) ? 'pointer' : 'grabbing';
+          else if (this.portInteraction.getPendingConnection()) {
+            const hover = this.portInteraction.handlePointerMove(world.x,world.y,this.camera.zoom,pickPorts());
+            preview.draw(this.portInteraction,world,local,this.camera.zoom,hover.hoveredPort,this._cachedCanvasRect);
+            canvas.style.cursor = hover.hoveredPort ? 'pointer' : 'crosshair';
+            this.markDirty();
+          }
+          return;
+        }
         this.camera.panBy(e.clientX - gesture.lastX, e.clientY - gesture.lastY);
         gesture.lastX = e.clientX;
         gesture.lastY = e.clientY;
@@ -647,7 +734,9 @@ export class PixiCanvas {
       }
     };
     const onPointerDown = (e: PointerEvent) => {
+      if (gesture?.wire && gesture.id === e.pointerId) return;
       if (gesture && gesture.id !== e.pointerId) {
+        if (gesture.wire) endWire();
         gesture = undefined;
         this.dragManager?.cancelDrag();
       }
@@ -664,11 +753,22 @@ export class PixiCanvas {
     };
     const onPointerUp = (e: PointerEvent) => {
       if (!gesture || gesture.id !== e.pointerId || !this.camera || !this.portInteraction) return;
-      const { moved, port, x, y } = gesture;
+      const { moved, port, x, y, wire } = gesture;
       if (moved) canvas.style.cursor = 'grab';
       gesture = undefined;
       const local = resolveLocalCoords(e);
       const world = this.camera.screenToWorld(local.x, local.y);
+      if (wire) {
+        if (bin?.hit(e) && pickPorts() &&
+            getProjectIndexes(engineBridge.getProjectState().project).cableById.get(bin.cable.id) === bin.cable) {
+          engineBridge.dispatchCommand(new RemoveCableCommand(bin.cable.id));
+        } else if (!bin && pickPorts() && this.portInteraction.getPendingConnection() &&
+            this.portInteraction.hasPortAt(world.x,world.y,this.camera.zoom)) {
+          this.portInteraction.handlePointerDown(world.x,world.y,this.camera.zoom,true,true);
+        }
+        endWire();
+        return;
+      }
       if (this.dragManager?.state?.isActive) {
         this.dragManager.handlePointerUp(world.x, world.y);
       } else if (!moved) {
@@ -689,6 +789,7 @@ export class PixiCanvas {
     };
     const onPointerCancel = () => {
       if (!gesture && !this.dragManager?.state?.isActive) return;
+      if (gesture?.wire) endWire();
       gesture = undefined;
       this.dragManager?.cancelDrag();
       canvas.style.cursor = 'grab';
@@ -700,9 +801,19 @@ export class PixiCanvas {
     const ring = new Graphics();
     this.portOutline = new Graphics();
     this.worldContainer?.addChild(ring,this.portOutline);
+    this._unsubEvents.push(engineBridge.on('workspace:switch',()=>{
+      onPointerCancel();
+      this.pulseId=undefined;
+      this.pulse?.();
+      this.pulse=undefined;
+      this.positionLocks.clear();
+      this.portInteraction?.cancelPending();
+      this.portInteraction?.clearHover();
+    }));
     window.addEventListener('blur',onPointerCancel,{signal:events.signal});
     canvas.addEventListener('lostpointercapture',onPointerCancel,{signal:events.signal});
     this._unsubEvents.push(engineBridge.on('port:hover', ({endpoint}) => {
+      this.sceneGraph?.cableBatchRenderer.blockLabel(!!endpoint);
       ring.clear();
       const point = endpoint && this.portInteraction?.getWorldGeometry()?.portsByKey.get(
         makePortKey(endpoint.deviceInstanceId, endpoint.portId));
@@ -717,6 +828,7 @@ export class PixiCanvas {
       canvas.style.cursor = 'grab';
     };
     window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && gesture?.wire) return onPointerCancel();
       if (e.key === 'Escape' && this.dragManager?.state?.isActive) {
         e.preventDefault();
         cancelDrag();
@@ -724,10 +836,17 @@ export class PixiCanvas {
     }, {capture:true,signal:events.signal});
     canvas.addEventListener('contextmenu', e => {
       e.preventDefault();
+      if (gesture?.wire) return onPointerCancel();
       if (this.dragManager?.state?.isActive) return cancelDrag();
       if (!this.camera || !this.portInteraction) return;
       if (this.portInteraction.getPendingConnection()) return this.portInteraction.cancelPending();
       const world = this.camera.screenToWorld(e.offsetX,e.offsetY);
+      const selection=useSelectionStore.getState();
+      const under=deviceAt(world.x,world.y);
+      if(under && selection.selectedType==='device' && selection.group?.includes(under.instance.instanceId)){
+        this.onContext?.({x:e.offsetX,y:e.offsetY});
+        return;
+      }
       const hit = this.portInteraction.handlePointerDown(world.x,world.y,this.camera.zoom,pickPorts(),false);
       if (hit.action === 'none' || hit.action === 'cleared') {
         const device = deviceAt(world.x,world.y);
@@ -920,7 +1039,14 @@ export class PixiCanvas {
         this.markDirty();
       },
       onSelectionChanged: (type: SelectionType, id: string | null) => {
+        this.fade?.();
+        this.fade=undefined;
         this.syncSelection(type, id);
+        const border=type==='port'?this.portOutline:type==='device' && this.outlined.size===1
+          ? this.outlined.values().next().value?.selectionBorder : undefined;
+        if(border)this.fade=transition(145,t=>{
+          if(!border.destroyed){border.alpha=1-.65*(1-t)**2;this.markDirty();}
+        });
         this.markDirty();
       },
     });
@@ -983,6 +1109,8 @@ export class PixiCanvas {
     if (!this._options.readOnly) {
       this._unsubEvents.push(useSelectionStore.subscribe(s => s.cableViewMode, mode => {
         if (this._destroyed || mode === this._cableViewMode) return;
+        this.pulse?.();
+        this.pulse=undefined;
         this._cableViewMode = mode;
         this.sceneGraph?.cableBatchRenderer.setViewMode(mode);
         if (this.portInteraction) {
@@ -1003,7 +1131,10 @@ export class PixiCanvas {
 
     const selection = useSelectionStore.getState();
     const ep = selection.selectedPort;
-    if (ep && !this.portInteraction?.getWorldGeometry()?.portsByKey.has(makePortKey(ep.deviceInstanceId,ep.portId))) {
+    if(selection.selectedType==='device' && selection.selectedId &&
+        (selection.group??[selection.selectedId]).some(id=>!this.portInteraction?.getWorldGeometry()?.devicesById.has(id))){
+      selection.clearSelection();
+    }else if (ep && !this.portInteraction?.getWorldGeometry()?.portsByKey.has(makePortKey(ep.deviceInstanceId,ep.portId))) {
       selection.clearSelection();
     } else this.drawSelection();
     const cables = engineBridge.getProjectState().project?.cables ?? [];
@@ -1016,6 +1147,8 @@ export class PixiCanvas {
       return;
     }
 
+    this.pulse?.();
+    this.pulse=undefined;
     const epoch = ++this._cableSyncEpoch;
     if (!this._options.readOnly) engineBridge.setRouteLookup(undefined);
 
@@ -1054,22 +1187,30 @@ export class PixiCanvas {
         ) {
           return;
         }
-        const {cableById}=getProjectIndexes(engineBridge.getProjectState().project);
+        const {cableById,deviceById}=getProjectIndexes(engineBridge.getProjectState().project);
         if (this.hiddenMedia.size) this.filterCables(this.isolation,false);
         this.sceneGraph.setCableGeometry({
           ...packed,
+          diameter:id=>Number(cableById.get(id)?.extensions?.diameterMm),
           bundleEligible:id=>{
             const cable=cableById.get(id);
             return cable?.routingStyle==='structured' && cable.extensions?.studioBundle!==false && cable.from.face===cable.to.face;
           },
           appearance:id=>{
             const cable=cableById.get(id);
-            return cable ? cableAppearance(geometry,cable) : undefined;
+            return cable ? cableAppearance(geometry,cable,deviceById) : undefined;
           },
         });
         const selection = useSelectionStore.getState();
         if (selection.selectedType === 'cable' || selection.selectedType === 'port') this.syncSelection(selection.selectedType, selection.selectedId);
         this.portInteraction.rebuildCableIndex(packed);
+        const id=this.pulseId;
+        this.pulseId=undefined;
+        this.pulse?.();
+        this.pulse=undefined;
+        if(id && !this.hiddenMedia.has(cableById.get(id)?.category??'') && this.light && this._cableViewMode!=='hidden' && (!this.isolation || this.isolation.has(id))) {
+          this.pulse=runPulse(packed,id,this.light,()=>this.markDirty());
+        }
         if (!this._options.readOnly) engineBridge.setRouteLookup(id=>this.sceneGraph?.cableBatchRenderer.routedLength(id),rackId=>{
           const rack=geometry.racksById.get(rackId);
           const sides={left:[] as string[],right:[] as string[]};
@@ -1086,6 +1227,17 @@ export class PixiCanvas {
             }
           });
           return sides;
+        },id=>this.sceneGraph?.cableBatchRenderer.routeMetrics(id),c=>{
+          if(c.routingStyle!=='structured'||!this.sceneGraph?.cableBatchRenderer.routeMetrics(c.id))return [];
+          const manual=c.extensions?.studioOrganizer;
+          const guide=typeof manual==='string'?geometry.devicesById.get(manual):undefined;
+          if(guide?.category==='organizer'&&guide.uHeight<=2&&guide.face===geometry.activeFace&&
+            guide.rackId===c.from.rackId&&guide.rackId===c.to.rackId)return [guide.instanceId];
+          const index=getOrganizerIndex(geometry).byDeviceId;
+          return [c.from,c.to].flatMap(ep=>{
+            const g=index.get(ep.deviceInstanceId);
+            return g?[g.instanceId]:[];
+          });
         });
         this.markDirty();
       })
@@ -1235,6 +1387,8 @@ export class PixiCanvas {
 
   public destroy(): void {
     if (this._destroyed) return;
+    this.fade?.();
+    this.pulse?.();
     this._destroyed = true;
     this._cableSyncEpoch++;
     this.status = 'destroyed';

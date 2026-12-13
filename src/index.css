@@ -459,3 +459,94 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .engineering-panel [data-warn=true] {color:var(--status-warn)}
 .power-legend select {width:auto;cursor:pointer}
 @container (max-width:840px){.studio-workplane:has(.cable-view-modes) .selection-tools {top:104px}}
+
+/* CAD tools stay out of the canvas hit map. */
+.studio-workplane:has(.cad-ruler) canvas {cursor:crosshair!important}
+.cad-ruler {position:absolute;inset:0;pointer-events:none;color:var(--accent);z-index:14}
+.cad-ruler svg {fill:var(--bg-surface);filter:drop-shadow(0 1px 2px #0009)}
+.cad-ruler output {position:absolute;top:66px;left:50%;transform:translateX(-50%);padding:8px 14px;
+ border:1px solid var(--accent);border-radius:9px;background:var(--bg-surface);font-size:12px;
+ font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-primary)}
+.project-strip {display:flex;flex:none;overflow:auto;align-items:stretch;gap:2px;background:var(--bg-inset);
+ padding:0 12px 0 52px;border-bottom:1px solid var(--border-color);scrollbar-width:thin}
+.project-chip {display:flex;align-items:center;flex:none;color:var(--text-muted);border-top:2px solid transparent}
+.project-chip[data-current=true] {border-color:var(--accent);color:var(--text-primary);background:var(--bg-surface)}
+.project-chip button {padding:8px;cursor:pointer;font-size:12px}
+.project-chip button[role=tab] {max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:14px}
+.project-chip button:hover {color:var(--accent)}
+.dock-resize {position:absolute;top:0;bottom:0;width:6px;z-index:12;touch-action:none;cursor:col-resize}
+.dock-resize.left {left:0}
+.dock-resize.right {right:0}
+.dock-resize:is(:focus-visible,:hover,:active) {background:var(--accent);opacity:.68}
+.hardware-drawer>.dock-catalog {width:100%}
+[data-dock=left] {border-right:1px solid var(--border-color)}
+.selection-tools.context {max-height:min(420px,calc(100% - 12px));overflow:auto}
+@container (max-width: 960px) {.workspace-nav {bottom:72px}}
+@container (max-width: 560px) {.selection-tools:not(.context) {max-width:98%;flex-wrap:wrap;justify-content:center}}
+
+@media(max-width:767px){.project-strip{padding-left:4px}.project-chip button{min-height:44px;min-width:44px}.project-chip button[role=tab]{max-width:145px}}
+
+.engineering-panel .full,.part-row :is(b,small){grid-column:1/-1}
+.hardware-editor h4 {font-weight:600;color:var(--accent);margin-top:14px}
+.engineering-panel .part-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px}
+.engineering-panel .part-row :is(b,small){flex-basis:100%}
+.engineering-panel .part-row button{flex:1;text-align:center}
+.hardware-editor select[multiple]{height:110px}
+.hardware-editor .full option {padding:4px}
+.design-review {border-bottom:1px solid var(--border-color);padding-bottom:12px}
+.review-score,.bom-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.review-score strong {font:600 18px var(--font-sans);font-variant-numeric:tabular-nums}
+.design-review meter {width:100%;height:10px;accent-color:var(--accent)}
+.bom-row {border-bottom:1px solid var(--border-color);padding-block:4px}
+.bom-row b {color:var(--accent);font-variant-numeric:tabular-nums}
+.studio-workplane:not(:has(.selection-tools)) .cad-ruler output {top:12px}
+
+.studio-segment[aria-label="Viewport Mode"] button {gap:5px;padding-inline:7px}
+@media(max-width:1450px){.studio-tools:has(.mode-tabs) .studio-segment[aria-label="Viewport Mode"] span{display:none}}
+@media(max-width:1023px){.studio-segment[aria-label="Viewport Mode"] span{display:none}}
+
+/* Wiring and inspection */
+.wire-action, .disconnect-target {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  color:var(--accent); border:1px solid color-mix(in srgb,currentColor 40%,transparent);
+  border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; cursor:pointer;
+}
+.wire-action:hover,.wire-action:focus-visible {background:color-mix(in srgb,currentColor 12%,transparent)}
+.wire-action.detach {color:#ea6677}
+.disconnect-target {
+  position:absolute; z-index:100; left:50%; bottom:14%; transform:translateX(-50%);
+  pointer-events:none; background:#26161e; color:#ffbec6; border:1px dashed #ff8597;
+  padding:15px 26px; box-shadow:0 5px 20px #0006; white-space:nowrap;
+}
+.disconnect-target:before {content:"";width:10px;height:10px;background:var(--wire);border-radius:50%}
+.disconnect-target.armed {background:#aa2240;color:white;border-style:solid}
+.schedule-end {display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:6px;align-items:center;line-height:18px}
+.schedule-end small,.device-brief {color:var(--text-muted);font-variant-numeric:tabular-nums}
+.schedule-end span,.schedule-end b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schedule-end b {max-width:98px;font-weight:500;color:var(--accent)}
+.device-brief {display:flex;gap:14px;align-items:center;text-transform:capitalize}
+.inspector-fold {border-top:1px solid var(--border-color);min-width:0;font-size:12px}
+.inspector-fold>summary {cursor:pointer;font-weight:600;padding:9px 0;color:var(--text-primary)}
+.inspector-fold>summary::marker {color:var(--text-muted)}
+.inspector-fold>summary:hover {color:var(--accent)}
+.route-controls>.inspector-fold[open] {display:grid;gap:8px}
+
+.patch-single {
+  display:grid;grid-template-columns:minmax(0,1fr) 12% auto 12% minmax(0,1fr);
+  align-items:center;background:var(--bg-inset);border:1px solid var(--border-color);
+  border-radius:8px;padding:16px;margin-bottom:8px;text-align:center;overflow-wrap:anywhere;
+}
+.patch-single strong,.patch-single span {border:1px solid var(--border-color);background:var(--bg-surface);border-radius:6px;padding:8px}
+.patch-single span {color:var(--accent);font-variant-numeric:tabular-nums;max-width:150px}
+.patch-single i {height:5px;background:var(--wire);box-shadow:inset 0 1px #fff5,inset 0 -1px #0004}
+.patch-single[data-locked=true] i {height:0;border-top:1px dashed var(--border-color)}
+.patch-single[data-locked=true] span {color:var(--status-warn)}
+.patch-progress {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.patch-progress progress {width:84px;accent-color:var(--accent)}
+.drop-meter {max-width:min(290px,90%);overflow:hidden;text-overflow:ellipsis}
+@media (hover:hover) and (pointer:fine) {
+  .studio-workplane.tools-idle :is(.zoom-dock,.selection-tools:not(.context,.placing),.cable-opacity,.patch-trigger):not(:focus-within,:hover) {opacity:.12}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .studio-workplane :is(.zoom-dock,.selection-tools,.cable-opacity,.patch-trigger) {transition:opacity 160ms ease}
+}

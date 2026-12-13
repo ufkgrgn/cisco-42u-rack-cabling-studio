@@ -1,3 +1,4 @@
+import {extraWatts} from './hardware';
 // ============================================================================
 // Pure Headless Rack & Project Power Budget Engine
 // Computes Watts, Amps (default 230V), BTU/h (W * 3.41214), PDU utilization,
@@ -259,11 +260,11 @@ export function calculateRackPowerBudget(
     const isPassive = isPassiveZeroWattDevice(catalog, device.catalogId);
 
     const powerKnown = hasExplicitDeviceWatts || hasCatalogWatts || isPassive;
-    const watts = hasExplicitDeviceWatts
+    const watts = extraWatts(device)+(hasExplicitDeviceWatts
       ? Math.max(0, device.powerWatts!)
       : hasCatalogWatts
         ? Math.max(0, catalog!.powerWatts!)
-        : 0;
+        : 0);
 
     if (!powerKnown) {
       unknownPowerDeviceIds.push(device.instanceId);

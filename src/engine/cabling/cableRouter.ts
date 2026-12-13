@@ -4,6 +4,8 @@
 // ZERO DOM / PixiJS dependencies
 // ============================================================================
 
+import {allowances} from '../../core/domain/physicalCable';
+import {measureRoute} from './measureRoute';
 import type { CableCategory } from '../../core/types';
 import {
   CABLE_CATEGORY_CODE,
@@ -19,8 +21,9 @@ export const DEFAULT_CABLE_COLOR = 0x3b82f6;
 // EIA-310-D physical scale constants
 export const EIA_MM_PER_U = 44.45;
 export const EIA_U_HEIGHT_PX = 32;
-const MM_PER_PX_Y = EIA_MM_PER_U / EIA_U_HEIGHT_PX; // ~1.3890625 mm / px
-const MM_PER_PX_X = 482.6 / 480; // 19" usable width (482.6mm) / 480px chassis
+export const MM_PER_PX_Y = EIA_MM_PER_U / EIA_U_HEIGHT_PX; // ~1.3890625 mm / px
+export const MM_PER_PX_X = 482.6 / 480; // 19" usable width (482.6mm) / 480px chassis
+const QUADRATIC_RADIUS_SCALE=2*(MM_PER_PX_X*MM_PER_PX_Y)**2/Math.hypot(MM_PER_PX_X,MM_PER_PX_Y)**3;
 const CONNECTOR_ALLOWANCE_MM = 200; // 100mm per connector & strain relief
 const SLACK_FACTOR = 1.05; // 5% service & bend radius slack
 const MIN_LENGTH_METERS = 0.3;
@@ -141,7 +144,7 @@ export function getCableCategoryCode(category: CableCategory | string): CableCat
 }
 
 /**
- * Extract the 7 underlying ArrayBuffers of a PackedCableGeometry for zero-copy
+ * Extract the underlying ArrayBuffers of a PackedCableGeometry for zero-copy
  * Web Worker `postMessage(..., transfer)` transfer.
  */
 export function getPackedGeometryTransferables(
@@ -155,6 +158,7 @@ export function getPackedGeometryTransferables(
     geometry.bounds.buffer,
     geometry.lengthMeters.buffer,
     geometry.categoryCodes.buffer,
+    ...(geometry.physical?[geometry.physical.buffer]:[]),
   ];
   const transferables: Transferable[] = [];
   for (let i = 0; i < candidates.length; i++) {
@@ -284,6 +288,9 @@ class PackedVertexWriter {
   public maxX = 0;
   public maxY = 0;
   public totalMm = 0;
+  public trayMm = 0;
+  public minimumRadius = Infinity;
+  public designRadius = 0;
 
   private lastX = 0;
   private lastY = 0;
@@ -292,7 +299,10 @@ class PackedVertexWriter {
     this.buffer = new Float32Array(Math.max(256, initialFloats));
   }
 
-  public beginCable(): void {
+  public beginCable(target?:number): void {
+    this.trayMm=0;
+    this.minimumRadius=Infinity;
+    this.designRadius=target && Number.isFinite(target) && target>0 ? target : 0;
     this.cableStartVertex = this.floatLength >>> 1;
     this.cableVertexCount = 0;
     this.minX = Number.POSITIVE_INFINITY;
@@ -348,7 +358,8 @@ class PackedVertexWriter {
     waypoints: Float64Array,
     pointCount: number,
     cornerRadiusPx: number,
-    cornerSegments: number
+    cornerSegments: number,
+    trayLeg = -1
   ): void {
     if (pointCount <= 0) return;
 
@@ -363,6 +374,7 @@ class PackedVertexWriter {
       const nextX = waypoints[(i + 1) * 2]!;
       const nextY = waypoints[(i + 1) * 2 + 1]!;
 
+      if(i===trayLeg)this.trayMm=Math.abs(nextX-currX)*MM_PER_PX_X;
       const v1x = currX - prevX;
       const v1y = currY - prevY;
       const len1 = Math.sqrt(v1x * v1x + v1y * v1y);
@@ -382,12 +394,36 @@ class PackedVertexWriter {
 
       // Skip fillet if segments are collinear
       const dot = u1x * u2x + u1y * u2y;
+      // Orthogonal corners with a specified limit use true circular arcs in mm.
+      // A shared leg reserves half for each turn. An end leg can use its full length.
+      if(this.designRadius && Math.abs(dot)<1e-8){
+        const sx=u1x?MM_PER_PX_X:MM_PER_PX_Y,sy=u2x?MM_PER_PX_X:MM_PER_PX_Y;
+        const r=Math.min(Math.max(this.designRadius,cornerRadiusPx*MM_PER_PX_X),
+          len1*sx*(i===1?1:.5),len2*sy*(i===pointCount-2?1:.5));
+        if(trayLeg>0&&(i===trayLeg||i===trayLeg+1))this.trayMm-=r;
+        this.minimumRadius=Math.min(this.minimumRadius,r);
+        const px=currX-u1x*r/sx,py=currY-u1y*r/sx;
+        this.pushPoint(px,py);
+        const entry=this.totalMm;
+        for(let s=1;s<=cornerSegments;s++){
+          const angle=s*Math.PI/(2*cornerSegments);
+          const a=Math.sin(angle)*r/sx,b=(1-Math.cos(angle))*r/sy;
+          this.pushPoint(px+u1x*a+u2x*b,py+u1y*a+u2y*b);
+        }
+        this.totalMm=entry+Math.PI*r/2;
+        continue;
+      }
       const radius = Math.min(cornerRadiusPx, len1 * 0.45, len2 * 0.45);
       if (radius < 0.75 || dot > 0.999) {
+        if(dot<=.999)this.minimumRadius=0;
         this.pushPoint(currX, currY);
         continue;
       }
 
+      if(trayLeg>0&&(i===trayLeg||i===trayLeg+1))this.trayMm-=radius*MM_PER_PX_X;
+      // For quadratic legs A and B the radius is 2 |A+t(B-A)|³ / |A×B|.
+      // The routing skeleton is axis-aligned, so the minimum has a constant scale.
+      this.minimumRadius=Math.min(this.minimumRadius,dot<-.999?0:radius*QUADRATIC_RADIUS_SCALE);
       const startX = currX - u1x * radius;
       const startY = currY - u1y * radius;
       const endX = currX + u2x * radius;
@@ -424,6 +460,10 @@ class PackedVertexWriter {
     const sag = Math.min(140, Math.max(18, dist * 0.18 + Math.abs(dx) * 0.12));
     const ctrlX = midX;
     const ctrlY = midY + sag;
+    const horizontal=Math.abs(dx)*MM_PER_PX_X;
+    const vertical=Math.max(0,Math.abs(dy)-2*sag)*MM_PER_PX_Y;
+    if(horizontal>0)this.minimumRadius=Math.hypot(horizontal,vertical)**3/(4*sag*MM_PER_PX_Y*horizontal);
+    else if(!vertical)this.minimumRadius=0;
 
     for (let s = 0; s <= segments; s++) {
       const t = s / segments;
@@ -483,7 +523,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       DEFAULT_OVERHEAD_TRAY_GAP_PX
     )
   );
-  const cornerRadiusPx = Math.max(
+  const defaultRadius = Math.max(
     0,
     finiteOr(opts?.cornerRadiusPx ?? DEFAULT_CORNER_RADIUS_PX, DEFAULT_CORNER_RADIUS_PX)
   );
@@ -501,6 +541,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
   const colors = new Uint32Array(maxCount);
   const bounds = new Float32Array(maxCount * 4);
   const lengthMeters = new Float32Array(maxCount);
+  const physical = new Float32Array(maxCount*7);
   const categoryCodes = new Uint8Array(maxCount);
   const cableIds: string[] = [];
   const rackIds: string[] = [];
@@ -559,6 +600,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     const cable = cables[i];
     if (!cable) continue;
 
+    const cornerRadiusPx=Math.max(defaultRadius,finiteOr(cable.minimumBendMm??0,0)/MM_PER_PX_X);
     const epA = resolveEndpoint(endpointsByKey, cable.fromKey, cable.from);
     const epB = cable.continuation ? epA : resolveEndpoint(endpointsByKey, cable.toKey, cable.to);
     if (!epA || !epB) continue;
@@ -577,7 +619,8 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     }
 
     const isInterRack = epA.rackId !== epB.rackId;
-    writer.beginCable();
+    writer.beginCable(cable.minimumBendMm);
+    let signA=0,signB=0;
 
     if (cable.continuation) {
       // Only the visible leg belongs to this projection. Do not synthesize a hidden port.
@@ -623,6 +666,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
         sideB = Math.abs(x2 - leftDuctXB) <= Math.abs(x2 - rightDuctXB) ? 'left' : 'right';
       }
 
+      signA=sideA==='left'?-1:1;signB=sideB==='left'?-1:1;
       const baseDuctXA = sideA === 'left' ? leftDuctXA : rightDuctXA;
       const baseDuctXB = sideB === 'left' ? leftDuctXB : rightDuctXB;
       const baseTrayY = Math.min(topTrayYA, topTrayYB);
@@ -638,6 +682,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       let n = appendGuide(0,x1,y1,rowA,false);
       waypoints[n++] = ductXA;
       waypoints[n++] = rowA;
+      const trayLeg=n/2;
       waypoints[n++] = ductXA;
       waypoints[n++] = trayY;
       waypoints[n++] = ductXB;
@@ -645,7 +690,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       waypoints[n++] = ductXB;
       waypoints[n++] = rowB;
       n = appendGuide(n,x2,y2,rowB,true);
-      writer.pushFilletedPolyline(waypoints, n / 2, cornerRadiusPx, cornerSegments);
+      writer.pushFilletedPolyline(waypoints, n / 2, cornerRadiusPx, cornerSegments,trayLeg);
     } else {
       // Intra-rack structured routing via left or right vertical duct
       const rackWidth = finiteOr(epA.rackWidth, 634);
@@ -663,6 +708,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
         side = Math.abs(midX - leftDuctX) <= Math.abs(midX - rightDuctX) ? 'left' : 'right';
       }
 
+      signA=signB=side==='left'?-1:1;
       const baseDuctX = side === 'left' ? leftDuctX : rightDuctX;
       const ductX = allocateDuctX(`${epA.rackId}:${side}`, baseDuctX, y1, y2, cable.bundleKey);
       const laneIdx = bundled && cable.bundleKey ? 0 : Math.abs(Math.round((ductX - baseDuctX) / laneSpacingPx));
@@ -739,7 +785,17 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     bounds[bIdx + 2] = writer.maxX;
     bounds[bIdx + 3] = writer.maxY;
 
-    lengthMeters[routedCount] = writer.finalizeLengthMeters();
+    const m=epA.anchor&&epB.anchor&&!cable.continuation?
+      measureRoute(epA.anchor,epB.anchor,cable,signA,signB):undefined;
+    const j=routedCount*7;
+    physical[j]=m?.pathMm??writer.totalMm-CONNECTOR_ALLOWANCE_MM;
+    lengthMeters[routedCount]=m?allowances(physical[j]!,cable.allowance).meters:writer.finalizeLengthMeters();
+    physical[j+1]=m?(cable.routingStyle==='direct'?NaN:m.radiusMm):writer.minimumRadius;
+    physical[j+2]=m?.trayMm??Math.max(0,writer.trayMm);
+    physical[j+3]=m?.horizontalMm??0;
+    physical[j+4]=m?.verticalMm??0;
+    physical[j+5]=m?.depthMm??0;
+    physical[j+6]=m?.trimMm??0;
     categoryCodes[routedCount] = getCableCategoryCode(cable.category);
     cableIds.push(cable.id);
     rackIds.push(isInterRack ? 'inter-rack' : epA.rackId);
@@ -758,6 +814,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
       colors,
       bounds,
       lengthMeters,
+      physical,
       categoryCodes,
       cableIds,
       rackIds,
@@ -772,6 +829,7 @@ export function routeCablesPacked(input: CableRouteInput): PackedCableGeometry {
     vertexCounts: vertexCounts.slice(0, routedCount),
     colors: colors.slice(0, routedCount),
     bounds: bounds.slice(0, routedCount * 4),
+    physical: physical.slice(0,routedCount*7),
     lengthMeters: lengthMeters.slice(0, routedCount),
     categoryCodes: categoryCodes.slice(0, routedCount),
     cableIds,

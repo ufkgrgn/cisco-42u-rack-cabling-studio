@@ -202,6 +202,13 @@ async function runDesktopE2E(browser) {
     await page.click('[data-testid="sidebar-tab-inspector"]');
     await page.waitForSelector('[data-testid="contextual-inspector"]');
     await page.waitForSelector('[data-testid="device-inspector"]');
+    const desktopRail = page.getByTestId('desktop-right-rail');
+    const movePanel = page.getByRole('button', { name: 'Move panel', exact: true });
+    await movePanel.click();
+    await desktopRail.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('[data-testid="desktop-right-rail"]')?.getAttribute('data-dock') === 'left');
+    await movePanel.click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="desktop-right-rail"]')?.getAttribute('data-dock') === 'right');
 
     await page.getByRole('button', {name:'Cabling', exact:true}).click();
     // Run the real camera and wait for rendered tiers, not just button clicks.
@@ -249,10 +256,17 @@ async function runDesktopE2E(browser) {
     await page.getByLabel('Cable opacity').fill('35');
     await page.getByRole('button', {name:'Analysis', exact:true}).click();
     await page.getByLabel('Analysis map').waitFor();
+    const review = page.locator('.design-review');
+    await review.getByText('Design review · All racks').waitFor();
+    await review.getByText('Bill of materials', {exact:false}).click();
+    const bom = page.waitForEvent('download');
+    await review.getByText('Export BOM · CSV').click();
+    assert.equal((await bom).suggestedFilename(),'rack-studio-bom.csv');
+    await review.getByText('Bill of materials', {exact:false}).click();
     await page.getByLabel('Analysis map').selectOption('vlan');
-    await page.locator('.engineering-panel').waitFor();
+    await page.getByTestId('engineering-settings').waitFor();
     await page.getByLabel('Analysis map').selectOption('poe');
-    const panel=page.locator('.engineering-panel');
+    const panel=page.getByTestId('engineering-settings');
     await panel.locator('input[name=weight]').fill('6.25');
     await tool('Apply device settings').click();
     await panel.getByText('Saved to project').waitFor();
@@ -261,7 +275,29 @@ async function runDesktopE2E(browser) {
     await page.keyboard.press('Control+y');
     assert.equal(await panel.locator('input[name=weight]').inputValue(),'6.25');
     await page.getByRole('button', {name:'Layout', exact:true}).click();
+    await tool('Focus mode').click();
+    await page.getByRole('button', { name: 'Focus mode', pressed: true }).click();
+    await page.getByRole('button', { name: 'Focus mode', pressed: false }).waitFor();
+
+    // Fit the single rack so its empty middle units are at the center of the canvas.
     await page.getByLabel('Fit to Screen').click();
+    const canvas = page.getByTestId('studio-canvas');
+    const { width, height } = await canvas.boundingBox();
+    const center = { x: width / 2, y: height / 2 };
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+v');
+    await canvas.click({ position: center });
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
+    await page.keyboard.press('Control+z');
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 1' }).waitFor();
+
+    await tool('Measure distance').click();
+    await canvas.click({ position: center });
+    await canvas.click({ position: { x: center.x, y: center.y + 100 } });
+    await page.locator('.cad-ruler').getByText(/\d+(?:\.\d+)?\s*mm/).waitFor();
+    await page.getByRole('button', { name: 'Measure distance', pressed: true }).click();
+    await page.getByRole('button', { name: 'Measure distance', pressed: false }).waitFor();
+
     // Toggle 3D Viewport in Desktop and verify lazy 3D UI/controls mount cleanly alongside Inspector
     await page.click('[data-testid="toolbar-mode-3d"]');
     await page.waitForSelector('[data-testid="studio-viewport-3d"]', { timeout: 15_000 });
@@ -290,7 +326,40 @@ async function runDesktopE2E(browser) {
     });
     await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
     await page.getByText('Saved on this device', { exact: true }).waitFor();
+    const projects = page.getByRole('tablist', { name: 'Open projects' });
+    await projects.getByRole('tab', { selected: false }).click();
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 1' }).waitFor();
+    await projects.getByRole('tab', { selected: false }).click();
+    await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
+    await page.getByText('Saved on this device', { exact: true }).waitFor();
+    await page.getByTestId('toolbar-mode-topology').click();
+    await page.getByLabel('Topology canvas').waitFor();
+    await page.getByLabel('Topology type').selectOption('logical');
+    await page.getByLabel('Topology type').selectOption('physical');
+    await page.getByLabel('Link layer').selectOption('speed');
+    await page.locator('.plan-row').first().click();
+    await page.locator('.plan-info button').filter({hasText:' · '}).first().click();
+    await page.getByLabel('Allowed VLANs').fill('10,20');
+    await page.getByText('Apply link settings',{exact:true}).click();
+    await page.getByLabel('VLAN filter').selectOption('20');
+    await page.getByTestId('toolbar-mode-floor').click();
+    await page.locator('.plan-row').first().click();
+    const xField=page.getByLabel('X (mm)',{exact:true});
+    await xField.fill('1500');
+    await page.getByRole('button',{name:'Apply',exact:true}).click();
+    await page.getByRole('button',{name:'Rotate',exact:true}).click();
+    await page.locator('.plan-info').getByText(/90°/).waitFor();
+    await page.getByLabel('Undo',{exact:true}).click();
+    await page.locator('.plan-info').getByText(/· 0°/).waitFor();
+    assert.equal(await xField.inputValue(),'1500');
+    await page.getByText('Open in 2D',{exact:true}).click();
+    await page.locator('[data-engine-status="ready"]').waitFor();
+    await page.getByText('Saved on this device', { exact: true }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('toolbar-mode-floor').click();
+    await page.locator('.plan-row').first().click();
+    assert.equal(await xField.inputValue(),'1500');
+    await page.getByTestId('toolbar-mode-2d').click();
     await page.locator('footer').filter({ hasText: 'Mounted Devices: 2' }).waitFor();
     await page.getByText('Saved on this device', { exact: true }).waitFor();
 

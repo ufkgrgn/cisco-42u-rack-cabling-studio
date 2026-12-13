@@ -55,7 +55,7 @@ export class DragGhost extends Container {
       // Green highlight for valid slot snap
       this._bg
         .roundRect(0, 0, this._width, this._height, 3)
-        .fill({ color: 0x046e51, alpha: 0.45 })
+        .fill({ color: 0x046e51, alpha: 0.16 })
         .stroke({ color: 0x4fedb2, width: 2 });
 
       const uRange =
@@ -69,7 +69,7 @@ export class DragGhost extends Container {
       // Crimson red tint for collision / invalid bounds
       this._bg
         .roundRect(0, 0, this._width, this._height, 3)
-        .fill({ color: 0xef4444, alpha: 0.45 })
+        .fill({ color: 0xef4444, alpha: 0.27 })
         .stroke({ color: 0xf87171, width: 2 });
 
       this._label.text = `✗ ${params.snappedU ? origin + "U" + params.snappedU + " · " : ""}${params.reason || 'CONFLICT'} | ${params.catalogId}`;

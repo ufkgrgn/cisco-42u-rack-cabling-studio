@@ -14,6 +14,7 @@ import { PixiCanvas } from '../../engine/canvas/PixiCanvas';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { BundleMenu } from './WorkspaceControls';
 import { SmartPatch } from './SmartPatch';
+import {useTabs} from './ProjectTabs';
 import { CanvasTools } from './CanvasTools';
 import { engineBridge } from '../../engine/bridge/EngineBridge';
 import type { CableViewMode } from '../../engine/cabling/types';
@@ -28,6 +29,24 @@ interface ValidationToastState {
 
 export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysis' | 'cabling'; metrics?: boolean }> = ({ readOnly = false, mode = 'layout', metrics = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const host=containerRef.current;
+    if(!host || readOnly)return;
+    let timer=0;
+    function wake(event?:PointerEvent) {
+      clearTimeout(timer);
+      host!.classList.remove('tools-idle');
+      if(event?.pointerType==='mouse' && event.target===canvasRef.current && !event.buttons)
+        timer=window.setTimeout(()=>host!.classList.add('tools-idle'),3200);
+    }
+    const events=new AbortController();
+    const signal=events.signal;
+    host.addEventListener('pointermove',wake,{signal});
+    host.addEventListener('pointerleave',()=>wake(),{signal});
+    host.addEventListener('focusin',()=>wake(),{signal});
+    host.addEventListener('pointerdown',()=>wake(),{signal});
+    return ()=>{events.abort();wake();};
+  },[readOnly]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PixiCanvas | null>(null);
 
@@ -46,7 +65,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       engineRef.current?.markDirty();
     }
   },[analysisLayer,mode]);
-  const projectId=useProjectStore(s=>s.project.id);
+  const projectId=useTabs(s=>s.active);
   const hoveredPort = useSelectionStore(state => state.hoveredPort);
   const cableViewMode = useSelectionStore(state => state.cableViewMode);
   const setCableViewMode = useSelectionStore(state => state.setCableViewMode);
@@ -134,6 +153,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           return;
         }
 
+        if(!readOnly&&useSelectionStore.getState().selectedId)engine.focusActiveRack?.();
         setStatus('ready');
       } catch (err: unknown) {
         if (isCancelled) return;
@@ -162,7 +182,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       }
     });
 
-    const unsubValidationErr = engineBridge.on('cabling:validation-error', ({ reason }) => {
+    const notify = ({reason}:{reason:string}) => {
       if (isCancelled) return;
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -172,7 +192,9 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       toastTimerRef.current = setTimeout(() => {
         setValidationToast((prev) => (prev?.id === toastId ? null : prev));
       }, 4500);
-    });
+    };
+    const unsubValidationErr=engineBridge.on('cabling:validation-error',notify);
+    const offPlacement=engineBridge.on('placement:error',notify);
 
     const unsubMetrics = engineBridge.on('engine:metrics', (metrics) => {
       if (isCancelled) return;
@@ -211,6 +233,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       unsubViewport();
       unsubPending();
       unsubValidationErr();
+      offPlacement();
       unsubMetrics();
       unsubCableSelect();
       unsubPortClick();
@@ -270,7 +293,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
       />
 
       {!readOnly && status === 'ready' && engineRef.current && !pendingEndpoint && (
-        <CanvasTools engine={engineRef.current} />
+        <CanvasTools key={projectId} engine={engineRef.current} />
       )}
 
       {!readOnly && status==='ready' && engineRef.current && containerRef.current &&
@@ -337,7 +360,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
         >
           <Cable className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <span className="truncate">
-            Connecting from <b className="font-mono">{pendingLabel}</b> — click target port or press Esc / Cancel
+            Connecting from <b className="font-mono">{pendingLabel}</b> — click or drop on a free port · Esc to cancel
           </span>
           <button
             type="button"
@@ -426,7 +449,7 @@ export const Viewport: React.FC<{ readOnly?: boolean; mode?: 'layout' | 'analysi
           Cables: {cableViewMode} · Show realistic
         </button>
       )}
-      {mode==='cabling' && !readOnly && !pendingEndpoint && status==='ready' && <SmartPatch engine={engineRef.current}/>}
+      {mode!=='analysis' && !readOnly && status==='ready' && <SmartPatch trigger={mode==='cabling' && !pendingEndpoint} engine={engineRef.current}/>}
       {mode === 'cabling' && !pendingEndpoint && <label className="power-legend cable-opacity" style={{pointerEvents:'auto'}}>
         Cable opacity
         <input type="range" aria-label="Cable opacity" min={5} max={100} value={opacity}

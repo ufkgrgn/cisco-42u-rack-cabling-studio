@@ -14,6 +14,8 @@ import type {
   ProjectModel,
 } from '../types';
 
+import {moduleAt,fitsModule,emptySlot} from './hardware';
+
 export type CatalogResolver = (catalogId: string) => DeviceCatalogItem | undefined;
 
 export type CatalogResolverInput =
@@ -335,7 +337,12 @@ export function parsePortSpeedMbps(port: PortDefinition | undefined): number | n
   if (!port) return null;
   const raw = String(port.speed ?? '').trim().toUpperCase();
   if (raw) {
-    // Match Gbps forms: e.g. "10G", "2.5G", "100GE", "40GBASE-SR4"
+    // Legacy labels such as "10/100/1000 Gigabit" list Mbps, not 1000 Gbps.
+    const rates=raw.match(/^(?:\d+\/)+\d+(?=\s|$)/);
+    if(rates)return Math.max(...rates[0].split('/').map(Number));
+    const gigabits=raw.includes('/')?[...raw.matchAll(/(\d+(?:\.\d+)?)\s*G(?:B|E|BPS|BASE)?/g)]:[];
+    if(gigabits.length>1)return Math.round(1000*Math.max(...gigabits.map(m=>Number(m[1]))));
+
     const gMatch = raw.match(/(\d+(?:\.\d+)?)\s*G(?:B|E|BPS|BASE)?/);
     if (gMatch && gMatch[1]) {
       const value = Number.parseFloat(gMatch[1]);
@@ -599,7 +606,22 @@ export function validatePortConnection(
   const errors: PortValidationIssue[] = [];
   const warnings: PortValidationIssue[] = [];
 
-  const { from, to, existingCables, ignoreCableId, cableCategory } = request;
+  const {existingCables,ignoreCableId,cableCategory}=request;
+  function installed(ctx:PortEndpointContext){
+    if(emptySlot(ctx.device,ctx.port.id))errors.push({code:'MISSING_ENDPOINT',severity:'error',message:ctx.port.name+' belongs to an empty slot.'});
+    const m=moduleAt(ctx.device,ctx.port.id);
+    if(!m)return ctx;
+    if(!fitsModule(ctx.catalogItem,ctx.port,m)){
+      errors.push({code:'FORM_FACTOR_MISMATCH',severity:'error',message:m.partNumber+' is incompatible with '+ctx.port.name});
+    }
+    return {...ctx,transceiverConnector:m.connector,port:{...ctx.port,speed:m.standard}};
+  }
+  const from=installed(request.from),to=installed(request.to);
+  const a=moduleAt(from.device,from.port.id),b=moduleAt(to.device,to.port.id);
+  if(a && b && (a.isDac!==b.isDac || (a.isDac && a.id!==b.id) ||
+    (a.wavelength && b.wavelength && a.wavelength!==b.wavelength))){
+    errors.push({code:'MEDIA_MISMATCH',severity:'error',message:'Module pair mismatch · '+a.partNumber+' / '+b.partNumber});
+  }
   const fromKey = getEndpointPortKey(from.endpoint);
   const toKey = getEndpointPortKey(to.endpoint);
 

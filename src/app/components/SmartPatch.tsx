@@ -9,41 +9,63 @@ import {engineBridge} from '../../engine/bridge/EngineBridge';
 import {CableWorkerClient} from '../../engine/cabling/cableWorkerClient';
 import {buildCableRouteInput,type PixiCanvas} from '../../engine/canvas/PixiCanvas';
 
+import type {CableRun} from '../../core/types';
+
 type Props={engine:PixiCanvas|null};
 
-export function SmartPatch({engine}:Props) {
+export function SmartPatch({engine,trigger}:Props & {trigger:boolean}) {
   const [open,setOpen]=useState(false);
+  const [seed,setSeed]=useState<CableRun>();
+  useEffect(()=>engineBridge.on('cabling:smart',({cable})=>{
+    engine?.portInteraction?.cancelPending();
+    setSeed(cable);
+    setOpen(true);
+  }),[engine]);
   return <>
-    <button className="patch-trigger" title="Smart Patch" onClick={()=>setOpen(true)}><Cable size={16}/>Smart Patch</button>
-    {open && <PatchDialog engine={engine} close={()=>setOpen(false)}/>}
+    {trigger && <button className="patch-trigger" title="Smart Patch" onClick={()=>setOpen(true)}><Cable size={16}/>Smart Patch</button>}
+    {open && <PatchDialog engine={engine} seed={seed} close={()=>{setOpen(false);setSeed(undefined);}}/>}
   </>;
 }
 
-function PatchDialog({engine,close}:Props & {close:()=>void}) {
+function PatchDialog({engine,close,seed}:Props & {seed?:CableRun;close:()=>void}) {
   const project=useProjectStore(s=>s.project);
   const face=useSelectionStore(s=>s.activeFace);
   const selected=useSelectionStore(s=>s.selectedPort?.deviceInstanceId ?? s.selectedId);
   const index=getProjectIndexes(project);
   const dialog=useRef<HTMLDialogElement>(null);
-  const [media,setMedia]=useState<PatchRequest['media']>('copper');
+  const [media,setMedia]=useState<PatchRequest['media']>(seed && seed.category!=='power' ? seed.category : 'copper');
   const devices=useMemo(()=>{
     const cache=new Map<string,ReturnType<typeof patchPorts>>();
     const options=project.racks.flatMap(r=>r.devices.flatMap(d=>{
       const item=catalogRegistry.get(d.catalogId);
       if (!item || d.face!==face) return [];
-      const ports=cache.get(item.id) ?? patchPorts(item,media);
-      cache.set(item.id,ports);
+      const custom=d.portsConfig || d.extensions?.studioChassis;
+      const ports=custom?patchPorts(item,media,d):cache.get(item.id) ?? patchPorts(item,media);
+      if(!custom)cache.set(item.id,ports);
       if (!ports.length) return [];
       return [{id:d.instanceId,ports,category:item.category,local:r.id===project.activeRackId,
         title:'U'+d.startU+' · '+(d.customLabel || d.hostname || item.modelTag || item.name)+' / '+r.name}];
     }));
     return options.sort((a,b)=>Number(b.local)-Number(a.local));
   },[project,face,media]);
-  const [src,setSrc]=useState('');
-  const [dst,setDst]=useState('');
-  const [first,setFirst]=useState(0);
-  const [last,setLast]=useState(0);
-  const [count,setCount]=useState(24);
+  function firstFree(id?:string) {
+    if (!id) return 0;
+    const used=new Set<string>();
+    for (const link of index.cablesByDeviceId.get(id)??[]) {
+      for (const ep of [link.from,link.to]) if (ep.deviceInstanceId===id && ep.face===face) used.add(ep.portId);
+    }
+    const ports=devices.find(d=>d.id===id)?.ports ?? [];
+    const dataPort=ports.findIndex(p=>!used.has(p.id) && !/^(mgmt|management|oob|console)/i.test(p.name));
+    // Leave the occupied seed selected if only management sockets remain.
+    // Operators can still choose a management port explicitly.
+    const original=seed?.from.deviceInstanceId===id ? seed.from : seed?.to;
+    return dataPort>=0 ? dataPort : Math.max(0,ports.findIndex(p=>p.id===original?.portId));
+  }
+  const [src,setSrc]=useState(seed?.from.deviceInstanceId??'');
+  const [dst,setDst]=useState(seed?.to.deviceInstanceId??'');
+  const [first,setFirst]=useState(()=>firstFree(src));
+  const [last,setLast]=useState(()=>firstFree(dst));
+  const [count,setCount]=useState(seed?1:24);
   const [reverse,setReverse]=useState(false);
   const [color,setColor]=useState('#2563eb');
   const [assignLengths,setAssignLengths]=useState(true);
@@ -111,6 +133,7 @@ function PatchDialog({engine,close}:Props & {close:()=>void}) {
   function apply() {
     const result=engineBridge.dispatchCommand(new SmartPatchCommand(request,ready));
     if (!result.success) return setError(result.error??'Patch failed');
+    if(ready.length===1)engineBridge.emit('cabling:created',{cableId:ready[0]!.id});
     useSelectionStore.getState().selectGroup('cable',ready.map(c=>c.id));
     close();
   }
@@ -145,6 +168,9 @@ function PatchDialog({engine,close}:Props & {close:()=>void}) {
         <strong>Port mapping</strong>
         <p role="status">{rows.length ? ready.length+' ready · '+(rows.length-ready.length)+' skipped' : 'Choose 1–96 pairs.'}</p>
       </div>
+      {rows.length===1 && active ? <div className="patch-single" data-locked={!!active.issue} style={{'--wire':color} as React.CSSProperties}>
+        <strong>{active.from}</strong><i/><span>{active.issue ?? active.cable?.id}</span><i/><strong>{active.to}</strong>
+      </div> : <>
       <div className="patch-map" style={{'--wire':color} as React.CSSProperties}>
         {rows.map((row,i)=>{
           const locked=!!row.issue && row.issue!=='Excluded';
@@ -161,12 +187,19 @@ function PatchDialog({engine,close}:Props & {close:()=>void}) {
         <span>{active.issue ?? active.cable?.id}{active.cable?.purchaseLengthMeters ? ' · '+active.cable.purchaseLengthMeters+' m':''}</span></>}
       </div>
       <div className="patch-hint">Click a pair to skip or restore it. Occupied ports stay locked. Numbering stays fixed.</div>
+      </>}
+      {rows.length===1 && active?.issue && <div className="patch-hint">Choose another source or destination port above. Existing connections are kept.</div>}
       <div className="patch-stock">
         <label className="patch-check"><input type="checkbox" checked={assignLengths} onChange={e=>setAssignLengths(e.target.checked)}/> Assign standard patch lengths</label>
-        {pending ? 'Routing…' : lengthBreakdown.map(b=><span key={b.meters}>{b.count} × {b.meters} m</span>)}
+        {pending ? <div className="patch-progress" role="status"><progress aria-label="Calculating cable lengths"/> Routing…
+          <button type="button" onClick={()=>{
+            worker.current?.dispose();
+            worker.current=null;
+            setAssignLengths(false);
+          }}>Stop routing</button></div> : lengthBreakdown.map(b=><span key={b.meters}>{b.count} × {b.meters} m</span>)}
       </div>
       {(error || missing>0) && <div role="alert">{error || missing+' lengths unavailable. Disable length assignment to continue.'}</div>}
     </> : <p>Two devices with matching ports are required on the {face} face.</p>}
-    <footer><button onClick={close}>Cancel</button><button disabled={!ready.length || pending || missing>0} onClick={apply}>Connect {ready.length} pairs</button></footer>
+    <footer><button onClick={close}>Cancel</button><button disabled={!ready.length || pending || missing>0} onClick={apply}>Connect {ready.length} {ready.length===1?'pair':'pairs'}</button></footer>
   </dialog>;
 }

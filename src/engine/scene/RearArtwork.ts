@@ -1,3 +1,4 @@
+import {mechanics} from '../../core/catalog/mechanics';
 import type { DeviceCatalogItem } from '../../core/types';
 import type { ResolvedDevicePort } from './DeviceContainer';
 import { guideCenters, organizerKind } from '../spatial/organizerGeometry';
@@ -34,7 +35,33 @@ export function paintRear(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderi
     ctx.fillStyle='#a7b5c0';
     ctx.fillText('REAR',36,14,width-8);
   }
-  if (active) {
+  const profile=mechanics(item);
+  if(profile){
+    for(const b of profile.bays){
+      const cx=24+480*b.x,w=480*b.width,x=cx-w/2;
+      box(x,2,w,28,'#11161c');
+      box(x+1,3,w-2,26,grad(['#d9e2e7','#6c7983','#37404a','#828994']));
+      box(x+2,4,w-4,1,'#c3ccd2');
+      if(b.kind==='Fan'){
+        dot(cx,16,11.6,'#a6b0b8');dot(cx,16,11,'#0b1116');
+        for(let r=4;r<=10;r+=1.8){
+          ctx.beginPath();ctx.arc(cx,16,r,0,Math.PI*2);
+          ctx.strokeStyle='#687783';ctx.lineWidth=.6;ctx.stroke();
+        }
+        box(cx-11,15.6,22,.8,'#919da6');box(cx-.4,5,.8,22,'#919da6');
+        dot(cx,16,3.2,'#242d36');
+        if(!profile.fixedFans)box(x+3,8,3,16,'#5dbfd3');
+      }else{
+        for(const side of [-1,1])for(let j=0;j<5;j++)
+          box(cx+side*(11+j*2),7,1.2,17,'#141b22');
+        box(cx-9,9,18,14,'#161e26');
+        box(cx-8,23,16,.8,'#d1dae2');
+        ctx.fillStyle='#101820';ctx.font='bold 4px Arial';ctx.fillText(b.slot,cx-6,8);
+      }
+      for(const sy of [6,26])dot(x+w-3,sy,1.2,'#17222a');
+    }
+    for(let x=321;x<379;x+=4)if(!ports.some(p=>Math.abs(p.x-x)<10))box(x,7,2,18,'#10171d');
+  }else if (active) {
     for (let x=155;x+44<=498;x+=54) {
       if (ports.some(p=>p.x>x-12 && p.x<x+54)) continue;
       if (x>=371 && item.category !== 'router') {

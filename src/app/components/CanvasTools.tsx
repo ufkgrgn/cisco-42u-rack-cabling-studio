@@ -1,3 +1,5 @@
+import {deviceBlock,type DeviceBlock} from '../../core/history/commands/DeviceBlock';
+import {Plug,ScanEye,ClipboardPaste} from 'lucide-react';
 import { GroupCommand } from '../../core/history/commands/GroupCommand';
 import { ArrowUp, ArrowDown, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -25,6 +27,8 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
   const [menu,setMenu] = useState<{x:number;y:number}>();
   const [filter,setFilter] = useState<'solo'|'color'>();
   const [feedback,setFeedback] = useState('');
+  const [clipboard,storeBlock]=useState<DeviceBlock>();
+  const [focus,setFocus]=useState(false);
   const [placing,setPlacing] = useState(false);
   const [,refresh] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -68,6 +72,48 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
     return ()=>clearTimeout(timer);
   },[feedback]);
 
+  const copyBlock=()=>{
+    if(!device)return;
+    const block=deviceBlock(project,group??[device.instanceId],device.instanceId,true);
+    if(!block)return;
+    storeBlock(block);
+    setFeedback(block.keys.size===1?'Device copied':block.keys.size+' devices · '+block.cables.size+' internal cables copied');
+  };
+  function paste(){
+    if(!clipboard)return;
+    if(engine.armBlock(clipboard))setPlacing(true);
+    else engineBridge.emit('placement:error',{reason:'Switch to the original mounting face to paste'});
+  }
+  useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented || !(e.ctrlKey||e.metaKey) || e.repeat || e.altKey || e.shiftKey ||
+        e.target instanceof Element && e.target.closest('input,select,textarea,dialog,[contenteditable]') ||
+        document.querySelector('dialog[open],[aria-modal=true]') || engine.dragManager?.state)return;
+      if(e.code==='KeyC' && device && !window.getSelection()?.toString()){e.preventDefault();copyBlock();}
+      if(e.code==='KeyV' && clipboard){e.preventDefault();paste();}
+    };
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  });
+  useEffect(()=>{
+    if(!device)setFocus(false);
+    const scene=engine.sceneGraph;
+    if(!focus || !device || !scene)return;
+    const keep=new Set(group??[device.instanceId]);
+    const faded:import('../../engine/scene/DeviceContainer').DeviceContainer[]=[];
+    for(const rack of scene.rackContainers.values())for(const node of rack.deviceMap.values()){
+      if(!keep.has(node.instance.instanceId)){node.alpha=.22;faded.push(node);}
+    }
+    scene.cablingLayer.alpha=.15;
+    engine.markDirty();
+    return ()=>{
+      for(const node of faded)if(!node.destroyed)node.alpha=1;
+      if(!scene.cablingLayer.destroyed)scene.cablingLayer.alpha=1;
+      engine.markDirty();
+    };
+  },[focus,engine,device,group,project.racks]);
+
+  if (placing) return <div className="selection-tools placing">Click to place · Esc to cancel</div>;
   if (!device && !ep && !cable) return null;
   const locked = device && engine.positionLocks.has(device.instanceId);
   const follow = () => {
@@ -99,11 +145,16 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
     setPlacing(true);
   }
   const button = (label:string, Icon:typeof Focus, action:()=>void, active=false) =>
-    <button type="button" title={label} aria-label={label} data-active={active} onClick={()=>{
+    <button type="button" title={label} aria-label={label} aria-pressed={active} data-active={active} onClick={()=>{
       setMenu(undefined);
       action();
     }}><Icon size={16}/>{menu && label}</button>;
 
+  const actions=device && <>
+    {button('Focus mode',ScanEye,()=>setFocus(!focus),focus)}
+    {button('Copy devices (Ctrl+C)',Copy,copyBlock)}
+    {clipboard && button('Paste devices (Ctrl+V)',ClipboardPaste,paste)}
+  </>;
   if (group && (type==='device' || type==='cable')) {
     const hardware = type==='device';
     const pinned = hardware && group.some(key=>engine.positionLocks.has(key));
@@ -115,9 +166,11 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
       const result=engineBridge.dispatchCommand(new GroupCommand(action,group));
       if (!result.success) setFeedback(result.error ?? 'Group edit failed');
     }
-    return <div className="selection-tools group-tools" role="group" aria-label="Group tools">
+    return <div ref={ref} className={'selection-tools group-tools'+(menu?' context':'')}
+      style={menu ? {left:'clamp(6px,'+menu.x+'px,100% - 205px)',top:'clamp(6px,'+menu.y+'px,100% - 420px)'} : undefined} role="group" aria-label="Group tools">
       <b>{group.length} {hardware?'devices':'cables'}</b>
       {hardware && <>
+        {actions}
         {button('Focus group',Focus,()=>engine.focusActiveRack())}
         {!pinned && button('Move up 1U',ArrowUp,()=>apply('up'))}
         {!pinned && button('Move down 1U',ArrowDown,()=>apply('down'))}
@@ -133,11 +186,12 @@ export function CanvasTools({engine}: {engine: PixiCanvas}) {
     </div>;
   }
 
-  if (placing) return <div className="selection-tools placing">Click to place · Esc to cancel</div>;
   return <div ref={ref} role="group" aria-label="Selection tools" className={'selection-tools'+(menu?' context':'')}
-    style={menu ? {left:'clamp(6px,'+menu.x+'px,100% - 205px)',top:'clamp(6px,'+menu.y+'px,100% - 310px)'} : undefined}>
+    style={menu ? {left:'clamp(6px,'+menu.x+'px,100% - 205px)',top:'clamp(6px,'+menu.y+'px,100% - 420px)'} : undefined}>
+    {ep && !cable && button('Connect port',Plug,()=>engineBridge.emit('cabling:start',{endpoint:ep}))}
     {!cable && button('Focus selection',Focus,()=>engine.focusActiveRack())}
     {device && <>
+      {actions}
       {!locked && button('Move to slot',Move,()=>place(false))}
       {button('Duplicate hardware (Alt + drag)',CopyPlus,()=>place(true))}
       {button(locked?'Unlock position':'Lock position',locked?Lock:Unlock,()=>{

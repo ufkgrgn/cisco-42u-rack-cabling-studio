@@ -1,3 +1,4 @@
+import {applyFloorEdit} from '../domain/floorPlan';
 import { produce } from 'immer';
 import { ProjectV3, ProjectSchemaV3 } from './schemas';
 import { calculateChecksum } from './export-import';
@@ -525,6 +526,9 @@ export class IndexedDBStorageEngine {
 
     return produce(state, (draft) => {
       switch (action) {
+        case 'FLOOR_EDIT':
+          applyFloorEdit(draft,delta);
+          break;
         case 'ENGINEERING_UPDATE': {
           const rack=draft.racks.find(r=>r.id===delta.rackId);
           const device=rack?.devices.find(d=>d.instanceId===delta.deviceId);
@@ -697,6 +701,23 @@ export class IndexedDBStorageEngine {
           console.warn(`Unknown WAL action skipped: ${action}`);
       }
     });
+  }
+
+  /** Remove just this closed workspace tab and its recovery records. */
+  public discardTab():Promise<void>{
+    return this.runExclusive(db=>new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(['snapshots','wal','meta'],'readwrite');
+      tx.objectStore('snapshots').delete(this.activeProjectId);
+      tx.objectStore('meta').delete('last_checkpoint:'+this.activeProjectId);
+      const range=IDBKeyRange.bound([this.activeProjectId,0],[this.activeProjectId,Number.MAX_SAFE_INTEGER]);
+      const req=tx.objectStore('wal').index('by_project_seq').openCursor(range);
+      req.onsuccess=()=>{
+        const cursor=req.result;
+        if(cursor){cursor.delete();cursor.continue();}
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error);
+    }));
   }
 
   public close(): void {

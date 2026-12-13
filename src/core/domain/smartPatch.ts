@@ -1,3 +1,4 @@
+import {cableNumbering} from './cableLabels';
 import type { CableRun, DeviceCatalogItem, DeviceInstance, PortDefinition } from '../types';
 import type { ProjectLookupIndexes } from '../state/projectStore';
 import { getPortMediaFamily, validatePortConnection } from './networkRules';
@@ -34,10 +35,14 @@ export interface PatchRequest {
 }
 export interface PatchRow {from:string;to:string;issue?:string;cable?:CableRun}
 
-export function patchPorts(item:DeviceCatalogItem|undefined,media:PatchRequest['media']) {
+import {moduleAt,emptySlot} from './hardware';
+export function patchPorts(item:DeviceCatalogItem|undefined,media:PatchRequest['media'],device?:DeviceInstance) {
   // Follow interface numbering even if the catalog stores the top row first.
   const number=(p:PortDefinition)=>Number(p.name.match(/\d+$/)?.[0] ?? Infinity);
   return (item?.ports ?? []).filter(p=>{
+    if(emptySlot(device,p.id))return false;
+    const m=moduleAt(device,p.id);
+    if(m)return media===(m.isDac?'dac':m.connector==='rj45'?'copper':'fiber');
     const family=getPortMediaFamily(p.type);
     if (media==='copper') return p.type==='rj45';
     return family==='optical-cage' || (media==='dac' ? family==='dac' : family==='fiber-patch');
@@ -50,7 +55,7 @@ export function planPatch(request:PatchRequest,index:ProjectLookupIndexes,catalo
   if (!a || !b || source===target || ![sourceStart,targetStart,count].every(Number.isInteger) ||
       sourceStart<0 || targetStart<0 || count<1 || count>96 || !/^#[0-9a-f]{6}$/i.test(color)) return [];
   const sourceItem=catalog.get(a.catalogId),targetItem=catalog.get(b.catalogId);
-  const inputs=patchPorts(sourceItem,media),outputs=patchPorts(targetItem,media);
+  const inputs=patchPorts(sourceItem,media,a),outputs=patchPorts(targetItem,media,b);
   const existing=[...new Set([...(index.cablesByDeviceId.get(source)??[]),...(index.cablesByDeviceId.get(target)??[])])];
   const endpoint=(device:DeviceInstance,port:PortDefinition)=>({
     transceiverConnector:media==='dac' ? 'dac' as const : undefined,
@@ -58,7 +63,7 @@ export function planPatch(request:PatchRequest,index:ProjectLookupIndexes,catalo
     endpoint:{rackId:device.rackId,deviceInstanceId:device.instanceId,portId:port.id,face:device.face}
   });
   const rows:PatchRow[]=[];
-  let serial=1;
+  const nextId=cableNumbering(index.cableById);
   for (let i=0;i<count;i++) {
     const left=inputs[sourceStart+i],right=outputs[targetStart+(reverse?-i:i)];
     const row:PatchRow={from:left?.name??'—',to:right?.name??'—'};
@@ -72,8 +77,7 @@ export function planPatch(request:PatchRequest,index:ProjectLookupIndexes,catalo
       continue;
     }
     if (request.excluded?.includes(i)) {row.issue='Excluded';continue;}
-    let id:string;
-    do { id='CBL-'+String(serial++).padStart(3,'0'); } while(index.cableById.has(id));
+    const id=nextId();
     const purchase=request.purchaseLengths?.[left.id+'->'+right.id];
     const cable:CableRun={id,from:from.endpoint,to:to.endpoint,color,category:media,routingStyle:'structured'};
     if (request.ductSide) cable.ductSide=request.ductSide;

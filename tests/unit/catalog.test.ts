@@ -254,6 +254,8 @@ describe('Hardware Catalog Engine (F3.1)', () => {
 
 describe('Cisco switch library', () => {
   it('lists selectable families with complete front coordinates and distinct catalog ids', () => {
+    expect(new Set(BUILT_IN_CATALOG.map(item => item.id)).size).toBe(BUILT_IN_CATALOG.length);
+
     const switches = BUILT_IN_CATALOG.filter(item => item.manufacturer === 'Cisco' &&
       ['switch','compact','fiber-switch'].includes(item.category));
     expect(new Set(switches.map(item=>item.id)).size).toBe(switches.length);
@@ -264,5 +266,33 @@ describe('Cisco switch library', () => {
       expect(item.ports.length).toBeGreaterThan(0);
       expect(item.ports.every(p=>Number.isFinite(p.xPct) && Number.isFinite(p.yPct))).toBe(true);
     }
+  });
+
+  it('includes expanded Cisco datacenter, SAN, Catalyst, and edge models with valid port geometry', () => {
+    const expectedIds = [
+      'cisco-nexus-93180yc-fx3',
+      'cisco-nexus-93108tc-fx3p',
+      'cisco-nexus-9348gc-fxp',
+      'cisco-nexus-9332c',
+      'cisco-mds-9148t',
+      'cisco-ucs-6454',
+      'cisco-catalyst-9500-32c',
+      'cisco-catalyst-9300-48t',
+      'cisco-firewall-3130',
+      'cisco-catalyst-8300-1n1s-6t'
+    ];
+    for (const id of expectedIds) {
+      const item = getCatalogItem(id);
+      expect(item, `missing catalog item: ${id}`).toBeDefined();
+      expect(item!.u).toBe(1);
+      expect(item!.manufacturer).toBe('Cisco');
+      expect(item!.ports.every(p => Number.isFinite(p.xPct) && Number.isFinite(p.yPct))).toBe(true);
+      expect((item!.rearPorts ?? []).every(p => Number.isFinite(p.xPct) && Number.isFinite(p.yPct))).toBe(true);
+    }
+
+    const fx3Results = catalogSearchEngine.search('93180YC-FX3');
+    expect(fx3Results.some(r => r.id === 'cisco-nexus-93180yc-fx3')).toBe(true);
+    const mdsResults = catalogSearchEngine.search('MDS 9148T');
+    expect(mdsResults.some(r => r.id === 'cisco-mds-9148t')).toBe(true);
   });
 });

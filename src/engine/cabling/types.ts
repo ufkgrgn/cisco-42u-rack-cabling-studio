@@ -25,6 +25,8 @@ export interface PackedCableGeometry {
   bounds: Float32Array;
   /** Physical length in meters per cable i */
   lengthMeters: Float32Array;
+  /** Seven values per run, see readMetrics, in physical millimetres in mm. Infinity = straight. */
+  physical?: Float32Array;
   /** 0=copper, 1=fiber, 2=dac, 3=power */
   categoryCodes: Uint8Array;
   /** Cable IDs aligned by index i */
@@ -50,6 +52,7 @@ export type CableViewMode = 'realistic' | 'schematic' | 'bundled' | 'hidden';
 
 /** Plain serializable world-space geometry for a single port endpoint */
 export interface CableEndpointGeometry {
+  anchor?:import('./measureRoute').Anchor;
   /** Horizontal guide before the inter-rack riser. */
   guideY?: number;
   x: number;
@@ -77,6 +80,11 @@ export interface CableRouteEndpointRef {
  * or Core `CableRun`-compatible `from`/`to` endpoint objects.
  */
 export interface CableRouteItem {
+  minimumBendMm?:number;
+  rowsMm?:readonly [number,number];
+  allowance?:Record<string,number|undefined>;
+  trayRiseMm?:number;
+  traySpanMm?:number;
   id: string;
   continuation?: boolean;
   fromKey?: string;

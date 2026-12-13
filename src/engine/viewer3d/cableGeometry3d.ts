@@ -67,6 +67,8 @@ export interface DevicePlacementLike {
   centerY: number;
   frontZ: number;
   rearZ: number;
+  bodyWidthM?:number;
+  bodyHeightM?:number;
   chassisWidthM: number;
   chassisHeightM: number;
   chassisDepthM: number;
@@ -170,11 +172,13 @@ function computePort3DPositionWithLookup(
 
   const xPct = resolved ? resolved.xPct : 0.5;
   const yPct = resolved ? resolved.yPct : 0.5;
-  const effectiveFace = activeFaceOverride ?? resolved?.face ?? devicePlacement.face;
+  const effectiveFace = devicePlacement.bodyWidthM && resolved
+    ? (resolved.face==='rear')!==(devicePlacement.face==='rear')?'rear':'front'
+    : activeFaceOverride ?? resolved?.face ?? devicePlacement.face;
 
-  const chassisWidth = devicePlacement.chassisWidthM * WORLD_SCALE;
-  const chassisHeight = devicePlacement.chassisHeightM * WORLD_SCALE;
-  const localX = (xPct - 0.5) * chassisWidth;
+  const chassisWidth = (devicePlacement.bodyWidthM??devicePlacement.chassisWidthM) * WORLD_SCALE;
+  const chassisHeight = (devicePlacement.bodyHeightM??devicePlacement.chassisHeightM) * WORLD_SCALE;
+  const localX = (xPct - 0.5) * chassisWidth * (devicePlacement.bodyWidthM&&effectiveFace==='rear'?-1:1);
   const localY = (0.5 - yPct) * chassisHeight;
   const z = effectiveFace === 'rear' ? devicePlacement.rearZ : devicePlacement.frontZ;
 
@@ -348,7 +352,8 @@ export function build3DCablePathPoints(
   fromRack: RackPlacementLike,
   toRack: RackPlacementLike,
   routingStyle: CableRoutingStyle,
-  laneIndex = 0
+  laneIndex = 0,
+  minimumBendMm = 0
 ): THREE.Vector3[] {
   const safeLane = Math.max(0, Math.trunc(laneIndex));
 
@@ -400,7 +405,7 @@ export function build3DCablePathPoints(
       toPos.clone()
     );
 
-    return filletCornerPoints(rawPoints, 0.14);
+    return filletCornerPoints(rawPoints, Math.max(0.14,minimumBendMm*WORLD_SCALE/1000));
   }
 
   // Inter-rack: climb source side duct -> overhead ladder tray -> span -> descend target side duct
@@ -426,7 +431,7 @@ export function build3DCablePathPoints(
     toPos.clone(),
   ];
 
-  return filletCornerPoints(rawPoints, 0.18);
+  return filletCornerPoints(rawPoints, Math.max(0.18,minimumBendMm*WORLD_SCALE/1000));
 }
 
 function parsePortSelectionId(
@@ -780,7 +785,8 @@ export function buildCables3DGroup(
       fromRack,
       toRack,
       cable.routingStyle,
-      laneIndex
+      laneIndex,
+      Number(cable.extensions?.minBend)||0
     );
 
     const colorInt = parseHexColorToUint32(cable.color);
@@ -804,10 +810,9 @@ export function buildCables3DGroup(
       const curve = new THREE.CatmullRomCurve3(pathPoints, false, 'centripetal', 0.35);
       const curveLength = curve.getLength();
       const tubularSegments = Math.max(16, Math.min(48, Math.round(curveLength * 4)));
-      const radius =
-        activeFilter && highlighted
-          ? baseTubeRadius * HIGHLIGHT_RADIUS_MULTIPLIER
-          : baseTubeRadius;
+      const mm=Number(cable.extensions?.diameterMm);
+      const jacket=Number.isFinite(mm)&&mm>0?mm*WORLD_SCALE/2000:baseTubeRadius;
+      const radius=activeFilter && highlighted?jacket*HIGHLIGHT_RADIUS_MULTIPLIER:jacket;
 
       const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
       const tubeMat = new THREE.MeshStandardMaterial({

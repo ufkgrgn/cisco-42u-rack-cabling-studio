@@ -18,7 +18,12 @@ export interface EngineBridgeEventMap {
   'port:click': { endpoint: CableEndpoint };
   'cable:hover': { cableId: string | null };
   'cable:select': { cableId: string | null };
+  'cabling:created': {cableId:string};
+  'cabling:start': {endpoint: CableEndpoint};
+  'cabling:smart': { cable?: CableRun };
   'cabling:pending': { from: CableEndpoint | null };
+  'workspace:switch': void;
+  'placement:error': { reason:string };
   'cabling:validation-error': {
     reason: string;
     code?: string;
@@ -90,7 +95,12 @@ export class EngineBridge {
   subscribeRoutes = (notify:()=>void) => this.on('routes:change',notify);
   private lookup?: (id:string)=>number|undefined;
   ductLookup?: (rackId:string)=>{left:string[];right:string[]};
-  setRouteLookup(lookup?: (id:string)=>number|undefined,ducts?:EngineBridge['ductLookup']) {
+  routeMetrics?:(id:string)=>import('../../core/domain/physicalCable').RouteMetrics|undefined;
+  guideIds?:(c:CableRun)=>readonly string[];
+  setRouteLookup(lookup?: (id:string)=>number|undefined,ducts?:EngineBridge['ductLookup'],
+    metrics?:EngineBridge['routeMetrics'],guides?:EngineBridge['guideIds']) {
+    this.routeMetrics=metrics;
+    this.guideIds=guides;
     this.ductLookup=ducts;
     this.lookup=lookup;
     this.routeRevision++;

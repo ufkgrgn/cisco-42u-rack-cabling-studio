@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,Map,Expand,Shrink} from 'lucide-react';
 import type {PixiCanvas} from '../../engine/canvas/PixiCanvas';
+import {MeasureTool} from './MeasureTool';
 import {WorkspaceControls} from './WorkspaceControls';
 import {ViewHistory,type View} from '../../engine/camera/ViewHistory';
 import {engineBridge} from '../../engine/bridge/EngineBridge';
@@ -18,6 +19,8 @@ function center(engine:PixiCanvas,x:number,y:number) {
 function RackMap({engine}:{engine:PixiCanvas}) {
   const racks=useProjectStore(s=>s.project.racks);
   const indicator=useRef<SVGRectElement>(null);
+  const active=useSelectionStore(s=>s.activeRackId);
+  const names=new globalThis.Map(racks.map(r=>[r.id,r.name]));
   const nodes=[...(engine.sceneGraph?.rackContainers.values() ?? [])];
   const left=Math.min(...nodes.map(n=>n.x))-45;
   const top=Math.min(...nodes.map(n=>n.y))-45;
@@ -51,8 +54,8 @@ function RackMap({engine}:{engine:PixiCanvas}) {
       jump(e);
     }} onPointerMove={e=>{if (e.currentTarget.hasPointerCapture(e.pointerId)) jump(e);}}>
     {nodes.map(n=><rect key={n.rackId} x={n.x} y={n.y} width={n.rackWidth} height={n.rackHeight}
-      fill="var(--text-muted)" fillOpacity=".32" stroke="var(--text-muted)" vectorEffect="non-scaling-stroke">
-      <title>{racks.find(r=>r.id===n.rackId)?.name}</title></rect>)}
+      fill={active===n.rackId?'var(--accent)':'var(--text-muted)'} fillOpacity={active===n.rackId?.52:.32} stroke="var(--text-muted)" vectorEffect="non-scaling-stroke">
+      <title>{names.get(n.rackId)}</title></rect>)}
     <rect ref={indicator} pointerEvents="none" fill="var(--accent)" fillOpacity=".22"
       stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
   </svg>;
@@ -112,6 +115,7 @@ export function WorkspaceNavigation({engine,host}:{engine:PixiCanvas;host:HTMLEl
     refresh(n=>n+1);
   }
   return <div className="workspace-nav" role="group" aria-label="Workspace navigation">
+    <MeasureTool engine={engine} host={host} disabled={!!pending}/>
     <WorkspaceControls engine={engine} restore={restore}/>
     {map && <RackMap engine={engine}/>}
     <button disabled={!history.back || !!pending} onClick={()=>travel(-1)} aria-label="Previous view" title="Previous view"><ChevronLeft/></button>

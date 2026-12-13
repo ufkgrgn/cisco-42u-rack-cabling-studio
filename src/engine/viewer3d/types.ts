@@ -1,4 +1,6 @@
+import {physicalProfile} from '../../core/catalog/physicalProfiles';
 import type { Camera, Scene } from 'three';
+import {chassis} from '../../core/domain/hardware';
 import type { DeviceCatalogItem, DeviceInstance, RackModel } from '../../core/types';
 
 export type CameraPreset3D = 'iso' | 'front' | 'rear' | 'top' | 'focus';
@@ -76,6 +78,8 @@ export interface Device3DPlacement {
   centerY: number;
   frontZ: number;
   rearZ: number;
+  bodyWidthM?: number;
+  bodyHeightM?: number;
   chassisWidthM: number;
   chassisHeightM: number;
   chassisDepthM: number;
@@ -178,7 +182,8 @@ export function computeDevice3DPlacement(
 
   const chassisWidthM = Math.min(EIA_FACEPLATE_WIDTH_M, Math.max(0.2, rackPlacement.widthM - 0.06));
   const chassisHeightM = uHeight * U_HEIGHT_M;
-  const rawDepthMm = catalogItem?.depthMm;
+  const profile=physicalProfile(catalogItem??undefined);
+  const rawDepthMm = chassis(device).depth??catalogItem?.depthMm;
   const chassisDepthM =
     typeof rawDepthMm === 'number' && Number.isFinite(rawDepthMm) && rawDepthMm > 0
       ? rawDepthMm / 1000
@@ -204,6 +209,8 @@ export function computeDevice3DPlacement(
     centerY,
     frontZ,
     rearZ,
+    bodyWidthM:profile?Math.min(chassisWidthM-.001,profile.widthMm/1000):undefined,
+    bodyHeightM:profile&&uHeight===1?Math.min(chassisHeightM,profile.heightMm/1000):undefined,
     chassisWidthM,
     chassisHeightM,
     chassisDepthM,

@@ -1,5 +1,8 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { X, Search, CircuitBoard, Cable, SlidersHorizontal, PackagePlus, Activity, FileInput } from 'lucide-react';
+import {useTabs} from '../components/ProjectTabs';
+import {NewProject,ProjectTabs} from '../components/ProjectTabs';
+import {usePanelDock} from '../components/PanelDock';
 import { Header } from '../components/Header';
 import { Toolbar, type StudioMode } from '../components/Toolbar';
 import { Sidebar, type SidebarTab } from '../components/Sidebar';
@@ -10,6 +13,7 @@ import type { ThemeName } from '../hooks/useTheme';
 import type { ViewportTier } from '../hooks/useViewportTier';
 import type { PersistenceStatus } from '../hooks/useProjectPersistence';
 
+const LazyPlans=lazy(()=>import('../plans/Plans'));
 const LazyViewport3D = lazy(async () => {
   const mod = await import('../components/Viewport3D');
   return { default: mod.Viewport3D };
@@ -27,8 +31,8 @@ export interface DesktopStudioShellProps {
   onExportV3: () => void;
   onExportLegacyV1: () => void;
   initialSidebarTab?: SidebarTab;
-  renderMode?: '2d' | '3d';
-  onChangeRenderMode?: (mode: '2d' | '3d') => void;
+  renderMode?: '2d' | 'topology' | 'floor' | '3d';
+  onChangeRenderMode?: (mode: '2d' | 'topology' | 'floor' | '3d') => void;
   persistenceStatus?: PersistenceStatus;
 }
 
@@ -48,15 +52,20 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
   onChangeRenderMode,
   persistenceStatus = 'opening',
 }) => {
+  const panel=usePanelDock('Inspector');
+  const library=usePanelDock('Library');
   const [mode, setMode] = useState<StudioMode>('layout');
   const [metrics, setMetrics] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>(initialSidebarTab);
   const [rightRailTab, setRightRailTab] = useState<RightRailTab>('inspector');
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(false);
   const [isRightDrawerOpen, setIsRightDrawerOpen] = useState<boolean>(false);
-  const [internalRenderMode, setInternalRenderMode] = useState<'2d' | '3d'>('2d');
+  const [internalRenderMode, setInternalRenderMode] = useState<'2d' | 'topology' | 'floor' | '3d'>('2d');
 
+  const activeTab=useTabs(s=>s.active);
+  const [inspectorHost,setHost]=useState<HTMLDivElement|null>(null);
   const activeRenderMode = renderMode ?? internalRenderMode;
+  const plan=activeRenderMode==='topology'||activeRenderMode==='floor';
   const handleRenderModeChange = onChangeRenderMode ?? setInternalRenderMode;
 
   // Close open drawers on breakpoint changes.
@@ -122,10 +131,12 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
         onExportLegacyV1={onExportLegacyV1}
       />
 
+      <ProjectTabs/>
       {/* Main Studio Body */}
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden relative">
         {tier === 'desktop' && <>
           <nav className="tool-rail" aria-label="Studio tools" data-testid="studio-sidebar">
+            <NewProject/>
             <button title="Hardware library" aria-label="Hardware library" data-testid="sidebar-tab-catalog"
               aria-expanded={isLeftDrawerOpen} onClick={() => { setSidebarTab('catalog'); handleToggleLeftDrawer(); }}>
               <CircuitBoard />
@@ -143,16 +154,17 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
             {activeRenderMode === '2d' && <button className="mt-auto" title="Performance metrics" aria-label="Performance metrics"
               aria-pressed={metrics} onClick={() => setMetrics(!metrics)}><Activity /></button>}
           </nav>
-          {isLeftDrawerOpen && <div className="hardware-drawer">
-            <div className="panel-title">Hardware library<button aria-label="Close library" onClick={() => setIsLeftDrawerOpen(false)}><X size={16}/></button></div>
-            <Sidebar catalogOnly activeTab={sidebarTab} onSelectTab={setSidebarTab} className="flex-1" />
+          {isLeftDrawerOpen && <div className="hardware-drawer" style={{width:library.width,left:library.left?52:"auto",right:library.left?"auto":0}}>
+            {library.handle}
+            <div className="panel-title">Hardware library{library.move}<button aria-label="Close library" onClick={() => setIsLeftDrawerOpen(false)}><X size={16}/></button></div>
+            <Sidebar catalogOnly activeTab={sidebarTab} onSelectTab={setSidebarTab} className="flex-1 dock-catalog" />
           </div>}
         </>}
 
         {/* Center Canvas Viewport & Toolbar */}
         <div
           className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden"
-          style={{ backgroundColor: 'var(--bg-inset)' }}
+          style={{ backgroundColor: 'var(--bg-inset)',order:panel.left?1:0 }}
         >
           <Toolbar mode={mode} onMode={chooseMode}
             viewportTier={tier}
@@ -161,9 +173,13 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
             onToggleLeftDrawer={handleToggleLeftDrawer}
             onToggleRightDrawer={handleToggleRightDrawer}
             renderMode={activeRenderMode}
-            onChangeRenderMode={handleRenderModeChange}
+            onChangeRenderMode={v=>{setRightRailTab('inspector');setIsLeftDrawerOpen(false);handleRenderModeChange(v);}}
           />
-          {activeRenderMode === '3d' ? (
+          {plan?<Suspense fallback={<div role="status">Loading plan…</div>}>
+            <LazyPlans key={activeTab+activeRenderMode} view={activeRenderMode} host={inspectorHost}
+              showPanel={()=>{setRightRailTab('inspector');if(tier==='tablet')setIsRightDrawerOpen(true);}}
+              openRack={()=>{setIsRightDrawerOpen(false);setMode('layout');handleRenderModeChange('2d');}}/>
+          </Suspense>:activeRenderMode === '3d' ? (
             <Suspense
               fallback={
                 <div
@@ -187,23 +203,26 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
         {/* Desktop Fixed Right Inspector / Schedule Rail */}
         {tier === 'desktop' && (
           <aside
-            data-testid="desktop-right-rail"
+            data-testid="desktop-right-rail" data-dock={panel.left?"left":"right"}
             aria-label="Inspector and Schedule Rail"
             className="w-64 xl:w-72 shrink-0 border-l flex flex-col min-h-0 overflow-hidden z-10"
             style={{
+              position:'relative',width:panel.width,maxWidth:'38vw',
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-color)',
             }}
           >
+            {panel.handle}
             <div className="panel-title">
-              {rightRailTab === 'schedule' ? 'Cable schedule' : mode === 'analysis' && activeRenderMode === '2d' ? 'Analysis' : 'Properties'}
+              {rightRailTab === 'schedule' ? 'Cable schedule' : plan?activeRenderMode==='floor'?'Room & rack':'Network':mode === 'analysis' && activeRenderMode === '2d' ? 'Analysis' : 'Properties'}
               <div className="studio-segment">
+                {panel.move}
                 <button title="Properties" aria-label="Properties" aria-pressed={rightRailTab === 'inspector'} onClick={() => setRightRailTab('inspector')}><SlidersHorizontal size={15}/></button>
                 <button title="Cable schedule" aria-label="Cable schedule" aria-pressed={rightRailTab === 'schedule'} onClick={() => setRightRailTab('schedule')}><Cable size={15}/></button>
               </div>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">
-              {rightRailTab === 'inspector' ? <ContextualInspector analysis={mode === 'analysis' && activeRenderMode === '2d'} /> : <VirtualizedCableSchedule />}
+              {rightRailTab === 'inspector' ? plan?<div ref={setHost} className="plan-panel"/>:<ContextualInspector canConnect={activeRenderMode==='2d' && mode!=='analysis'} analysis={mode === 'analysis' && activeRenderMode === '2d'} /> : <VirtualizedCableSchedule canConnect={activeRenderMode==='2d' && mode!=='analysis' && !plan} />}
             </div>
           </aside>
         )}
@@ -288,7 +307,7 @@ export const DesktopStudioShell: React.FC<DesktopStudioShellProps> = ({
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">
-              <ContextualInspector analysis={mode === 'analysis' && activeRenderMode === '2d'} />
+              {plan?<div ref={setHost} className="plan-panel"/>:<ContextualInspector canConnect={activeRenderMode==='2d' && mode!=='analysis'} analysis={mode === 'analysis' && activeRenderMode === '2d'} />}
             </div>
           </div>
         )}

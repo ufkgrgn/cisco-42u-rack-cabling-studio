@@ -1,3 +1,4 @@
+import { withPhysicalProfile } from '../physicalProfiles';
 import { DeviceCatalogItem, PortDefinition } from '../../types';
 
 // Helper to generate normalized 2-row port layout
@@ -90,7 +91,7 @@ function calcBtu(watts: number): number {
   return Math.round(watts * 3.412142);
 }
 
-export const CISCO_DEVICES: DeviceCatalogItem[] = [
+const devices: DeviceCatalogItem[] = [
   // 1. Cisco ISR 4431
   {
     id: 'cisco-isr-4431',
@@ -162,8 +163,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'fiber-switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 450,
-    weightKg: 7.2,
     powerWatts: 350,
     dualPsu: true,
     heatBtu: calcBtu(350),
@@ -240,8 +239,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 488,
-    weightKg: 7.9,
     powerWatts: 1100,
     dualPsu: true,
     heatBtu: calcBtu(1100),
@@ -265,8 +262,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 409,
-    weightKg: 6.8,
     powerWatts: 505,
     dualPsu: true,
     heatBtu: calcBtu(505),
@@ -290,8 +285,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 445,
-    weightKg: 7.6,
     powerWatts: 715,
     dualPsu: true,
     heatBtu: calcBtu(715),
@@ -315,8 +308,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 288,
-    weightKg: 4.5,
     powerWatts: 370,
     dualPsu: false,
     heatBtu: calcBtu(370),
@@ -339,8 +330,6 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     category: 'switch',
     u: 1,
     manufacturer: 'Cisco',
-    depthMm: 350,
-    weightKg: 5.5,
     powerWatts: 740,
     dualPsu: true,
     heatBtu: calcBtu(740),
@@ -677,3 +666,5 @@ export const CISCO_DEVICES: DeviceCatalogItem[] = [
     ]
   }
 ];
+
+export const CISCO_DEVICES = devices.map(withPhysicalProfile);

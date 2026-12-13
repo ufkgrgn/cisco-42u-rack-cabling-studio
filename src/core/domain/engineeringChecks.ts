@@ -27,7 +27,9 @@ import {
 
 export type EngineeringIssueSeverity = 'error' | 'warning' | 'info';
 
+import {chassis} from './hardware';
 export type EngineeringIssueCode =
+  | 'DESIGN_REVIEW'
   | 'DEPTH_OVERFLOW'
   | 'DEPTH_TIGHT_CLEARANCE'
   | 'WEIGHT_CAPACITY_EXCEEDED'
@@ -173,23 +175,23 @@ export function runEngineeringChecks(
           { catalogId: device.catalogId }
         );
       } else {
-        // Depth check
-        if (typeof catalog.depthMm === 'number' && Number.isFinite(catalog.depthMm)) {
-          if (catalog.depthMm > rack.depthMm) {
+        const depthMm=chassis(device).depth??catalog.depthMm;
+        if (typeof depthMm === 'number' && Number.isFinite(depthMm)) {
+          if (depthMm > rack.depthMm) {
             pushIssue(
               'error',
               'DEPTH_OVERFLOW',
               { kind: 'device', id: device.instanceId, rackId: rack.id, deviceInstanceId: device.instanceId },
-              `Depth overflow: '${device.customLabel || catalog.name}' (${catalog.depthMm}mm) exceeds rack '${rack.name}' depth (${rack.depthMm}mm).`,
-              { deviceDepthMm: catalog.depthMm, rackDepthMm: rack.depthMm, overflowMm: round2(catalog.depthMm - rack.depthMm) }
+              `Depth overflow: '${device.customLabel || catalog.name}' (${depthMm}mm) exceeds rack '${rack.name}' depth (${rack.depthMm}mm).`,
+              { deviceDepthMm: depthMm, rackDepthMm: rack.depthMm, overflowMm: round2(depthMm - rack.depthMm) }
             );
-          } else if (catalog.depthMm > rack.depthMm * depthWarnRatio) {
+          } else if (depthMm > rack.depthMm * depthWarnRatio) {
             pushIssue(
               'warning',
               'DEPTH_TIGHT_CLEARANCE',
               { kind: 'device', id: device.instanceId, rackId: rack.id, deviceInstanceId: device.instanceId },
-              `Tight rear clearance: '${device.customLabel || catalog.name}' (${catalog.depthMm}mm) leaves only ${round2(rack.depthMm - catalog.depthMm)}mm inside ${rack.depthMm}mm rack '${rack.name}'.`,
-              { deviceDepthMm: catalog.depthMm, rackDepthMm: rack.depthMm }
+              `Tight rear clearance: '${device.customLabel || catalog.name}' (${depthMm}mm) leaves only ${round2(rack.depthMm - depthMm)}mm inside ${rack.depthMm}mm rack '${rack.name}'.`,
+              { deviceDepthMm: depthMm, rackDepthMm: rack.depthMm }
             );
           }
         }
@@ -425,6 +427,12 @@ export function runEngineeringChecks(
     };
   };
 
+  // Occupancy and combo conflicts can only involve a device at either end.
+  const attached=new Map<string,ProjectModel['cables']>();
+  for(const c of project.cables)for(const ep of [c.from,c.to]){
+    const list=attached.get(ep.deviceInstanceId);
+    if(list)list.push(c);else attached.set(ep.deviceInstanceId,[c]);
+  }
   for (const cable of project.cables) {
     const fromCtx = resolveCableEndpoint(cable.id, 'from', cable.from);
     const toCtx = resolveCableEndpoint(cable.id, 'to', cable.to);
@@ -435,7 +443,7 @@ export function runEngineeringChecks(
         from: fromCtx,
         to: toCtx,
         cableCategory: cable.category,
-        existingCables: project.cables,
+        existingCables: [...attached.get(cable.from.deviceInstanceId)!,...attached.get(cable.to.deviceInstanceId)!],
         ignoreCableId: cable.id,
       },
       { strictMode: strictNetworkRules }

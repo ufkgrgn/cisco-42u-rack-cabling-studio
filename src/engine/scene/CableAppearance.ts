@@ -1,4 +1,6 @@
-import type { CableEndpoint, CableRun } from '../../core/types';
+import {cableLabel} from '../../core/domain/cableLabels';
+import {moduleAt} from '../../core/domain/hardware';
+import type { CableEndpoint, CableRun,DeviceInstance } from '../../core/types';
 import { makePortKey, type WorldGeometryIndex } from '../spatial/worldGeometry';
 
 export interface SocketFinish {
@@ -13,13 +15,13 @@ export interface CableAppearance {
 }
 
 // Resolve presentation data only for rendered cables. Keep it off the worker wire.
-export function cableAppearance(world:WorldGeometryIndex, cable:CableRun):CableAppearance {
+export function cableAppearance(world:WorldGeometryIndex, cable:CableRun,devices?:ReadonlyMap<string,DeviceInstance>):CableAppearance {
   function socket(ep:CableEndpoint):SocketFinish|undefined {
     if (world.activeFace!==ep.face) return;
     const device=world.devicesById.get(ep.deviceInstanceId);
     const port=world.portsByKey.get(makePortKey(ep.deviceInstanceId,ep.portId));
     if (!device || !port) return;
-    const copper=port.type==='rj45';
+    const copper=port.type==='rj45'||moduleAt(devices?.get(ep.deviceInstanceId),ep.portId)?.connector==='rj45';
     const active=device.category==='switch' || device.category==='fiber-switch' || device.category==='compact';
     const upper=port.y<=device.y+device.height/2;
     const lampY=active && device.face===ep.face && (copper || /sfp/i.test(port.type))
@@ -28,7 +30,7 @@ export function cableAppearance(world:WorldGeometryIndex, cable:CableRun):CableA
   }
   const start=cable.from.face===world.activeFace ? cable.from : cable.to;
   return {
-    caption:cable.name?.trim() || start.label?.trim() || cable.id,
+    caption:cable.name?.trim() || start.label?.trim() || cableLabel(cable.id),
     start:socket(start),
     end:cable.from.face===cable.to.face ? socket(cable.to) : undefined,
   };

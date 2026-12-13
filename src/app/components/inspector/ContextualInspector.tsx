@@ -1,3 +1,8 @@
+import {extraWatts,chassis} from '../../../core/domain/hardware';
+import {cableLabel} from '../../../core/domain/cableLabels';
+import {getEndpointPortKey} from '../../../core/domain/networkRules';
+import {HardwareEditor} from './HardwareEditor';
+import {DesignReview} from './DesignReview';
 import {EngineeringPanel} from './EngineeringPanel';
 import { GroupRouteControls, RouteControls } from './RouteControls';
 import { EditCableCommand } from '../../../core/history/commands/CablingCommands';
@@ -29,6 +34,7 @@ import {
   type PowerLoadStatus,
 } from '../../../core/domain';
 import { endpointTitle } from '../PortReadout';
+import { PhysicalDetails } from './PhysicalDetails';
 import { catalogRegistry, getCatalogItem } from '../../../core/catalog/catalogRegistry';
 import { RemoveCableCommand } from '../../../core/history/commands/RemoveCableCommand';
 import { RemoveDeviceCommand } from '../../../core/history/commands/RemoveDeviceCommand';
@@ -48,6 +54,7 @@ import { computeDeviceWorldRect, computeRackWorldRect } from '../../../engine/sp
 
 export interface ContextualInspectorProps {
   analysis?: boolean;
+  canConnect?: boolean;
   className?: string;
 }
 
@@ -121,10 +128,18 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
   onClose,
 }) => {
 
-  const automatic = trace.hops.some(hop => hop.type === 'cable' && indexes.cableById.get(hop.cableId)?.lengthMeters == null);
+  React.useSyncExternalStore(engineBridge.subscribeRoutes,engineBridge.getRouteRevision);
+  const meters=(id:string)=>{
+    const c=indexes.cableById.get(id);
+    return c?.measuredLengthMeters||engineBridge.routedLength(id)||c?.lengthMeters;
+  };
+  const lengths=trace.hops.flatMap(h=>h.type==='cable'?[meters(h.cableId)]:[]);
+  const total=lengths.every(Boolean)?lengths.reduce<number>((n,v)=>n+(v??0),0):undefined;
+  const formatMeters=(m?:number)=>m?Number(m.toFixed(3))+'m':'Unknown';
   const formatEndpoint = (ep: CableEndpoint): string => {
     const {model,port} = endpointTitle(ep,indexes);
-    return [model,port,ep.face === 'rear' ? 'Rear' : ''].filter(Boolean).join(' · ');
+    const unit=indexes.deviceById.get(ep.deviceInstanceId)?.startU;
+    return [unit && 'U'+unit,model,port,ep.face === 'rear' ? 'Rear' : ''].filter(Boolean).join(' · ');
   };
 
   return (
@@ -158,7 +173,7 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
         <span>Hops: {trace.hops.length}</span>
-        <span>Length: {automatic ? 'Auto' : trace.totalLengthMeters + 'm'}</span>
+        <span>Length: {formatMeters(total)}</span>
         {trace.isInterRack && (
           <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
             Inter-Rack
@@ -178,9 +193,9 @@ const CircuitTracePanel: React.FC<CircuitTracePanelProps> = ({
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[var(--accent)] break-all">
-                      #{idx + 1} · {hop.cableId}
+                      #{idx + 1} · {cableLabel(hop.cableId)}
                     </span>
-                    <span className="text-[var(--text-muted)] shrink-0">{indexes.cableById.get(hop.cableId)?.lengthMeters == null ? 'Auto' : hop.lengthMeters + 'm'}</span>
+                    <span className="text-[var(--text-muted)] shrink-0">{formatMeters(meters(hop.cableId))}</span>
                   </div>
                   <div className="trace-leg" style={{borderColor:indexes.cableById.get(hop.cableId)?.color}}>
                     <span>{formatEndpoint(hop.from)}</span>
@@ -288,13 +303,13 @@ function GroupInspector({ids}:{ids:readonly string[]}) {
       const d=index.deviceById.get(id);
       const cable=index.cableById.get(id);
       return <button key={id} onClick={()=>useSelectionStore.getState().select(type,id)}>
-        {type==='device' && d ? 'U'+d.startU+' · '+(d.customLabel || d.catalogId) : cable?.id ?? id}
+        {type==='device' && d ? 'U'+d.startU+' · '+(d.customLabel || d.catalogId) : cableLabel(cable?.id ?? id)}
       </button>;
     })}
   </div>;
 }
 
-const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false }) => {
+const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', analysis = false, canConnect = !analysis }) => {
   const project = useProjectStore((s) => s.project);
   const mutateProject = useProjectStore((s) => s.mutate);
   const setActiveRackInProject = useProjectStore((s) => s.setActiveRack);
@@ -317,7 +332,9 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
     deviceId: string;
     endpoint: CableEndpoint;
   } | null>(null);
-  const [isEngineeringOpen, setIsEngineeringOpen] = useState<boolean>(true);
+  const [isEngineeringOpen, setIsEngineeringOpen] = useState<boolean>(analysis || !selectedType);
+  React.useEffect(()=>setIsEngineeringOpen(analysis || !selectedType),[analysis,selectedType]);
+  const [limit,setLimit]=useState(40);
   const [severityFilter, setSeverityFilter] = useState<'all' | EngineeringIssueSeverity>('all');
 
   const indexes = useMemo(() => getProjectIndexes(project), [project]);
@@ -433,6 +450,9 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
 
   const portTrace = useMemo(() => selectedPort
     ? traceCircuitFromPort(project,selectedPort,resolveCatalog) : null, [selectedPort,project,resolveCatalog]);
+  const pending = useSelectionStore(s=>s.pendingConnection);
+  const attached = selectedPort && indexes.cablesByDeviceId.get(selectedPort.deviceInstanceId)?.find(c=>
+    getEndpointPortKey(c.from)===selectedId || getEndpointPortKey(c.to)===selectedId);
   const portTitle = selectedPort && endpointTitle(selectedPort,indexes);
 
   const selectedCable = useMemo(() => {
@@ -469,12 +489,15 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
   const updateDeviceMetadata = useCallback(
     (
       instanceId: string,
-      updates: Partial<Pick<DeviceInstance, 'customLabel' | 'assetTag' | 'serialNumber' | 'notes'>>
+      updates: Partial<Pick<DeviceInstance, 'customLabel' | 'assetTag' | 'serialNumber' | 'notes'>> & {hostname?:string;ipAddress?:string;macAddress?:string}
     ) => {
       mutateProject((draft) => {
         for (const rack of draft.racks) {
           const target = rack.devices.find((d) => d.instanceId === instanceId);
           if (target) {
+            if('hostname' in updates)target.hostname=updates.hostname;
+            if('ipAddress' in updates){target.ipAddress=updates.ipAddress;delete target.ip;}
+            if('macAddress' in updates){target.macAddress=updates.macAddress;delete target.mac;}
             if ('customLabel' in updates) {
               target.customLabel = updates.customLabel;
             }
@@ -535,6 +558,8 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
       const { entityRef } = issue;
       if (entityRef.kind === 'device') {
         const deviceId = entityRef.deviceInstanceId ?? entityRef.id;
+        const face=indexes.deviceById.get(deviceId)?.face;
+        if(face && face!==useSelectionStore.getState().activeFace)engineBridge.emit('view:toggle-face',{face});
         selectEntity('device', deviceId);
         const rackId = entityRef.rackId ?? indexes.deviceRackIdById.get(deviceId);
         if (rackId) {
@@ -545,6 +570,8 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
       }
 
       if (entityRef.kind === 'cable') {
+        const face=indexes.cableById.get(entityRef.id)?.from.face;
+        if(face && face!==useSelectionStore.getState().activeFace)engineBridge.emit('view:toggle-face',{face});
         selectEntity('cable', entityRef.id);
         engineBridge.emit('cable:select', { cableId: entityRef.id });
         const cable = indexes.cableById.get(entityRef.id);
@@ -619,11 +646,20 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               <div className="text-xl font-semibold text-[var(--accent)]">{portTitle.port}</div>
             </div>
             <div className="text-[var(--text-muted)]">{indexes.rackById.get(selectedPort.rackId)?.name}</div>
+            {canConnect && (attached ?
+              <button className="wire-action detach" onClick={()=>executeCommand(new RemoveCableCommand(attached.id))}>
+                <Scissors size={14}/>Disconnect {cableLabel(attached.id)}
+              </button> : pending ?
+              <p className="text-[var(--accent)]">Choose a free target port · Esc to cancel</p> :
+              <button className="wire-action" onClick={()=>engineBridge.emit('cabling:start',{endpoint:selectedPort})}>
+                <Cable size={14}/>Connect
+              </button>)}
+            <HardwareEditor id={selectedPort.deviceInstanceId} portId={selectedPort.portId}/>
             {portTrace.cableIds.length ? portTrace.cableIds.map(id =>
               <button key={id} type="button" onClick={() => selectEntity('cable',id)}
                 className="flex items-center gap-2 w-full px-3 py-2 rounded-md bg-[var(--bg-elevated)] hover:text-[var(--accent)] cursor-pointer">
                 <span className="w-5 h-1.5 rounded-full shrink-0" style={{background:indexes.cableById.get(id)?.color}}/>
-                <span className="truncate">{id}</span><ChevronRight className="ml-auto" size={14}/>
+                <span className="truncate">{cableLabel(id)}</span><ChevronRight className="ml-auto" size={14}/>
               </button>
             ) : <span className="inline-block text-emerald-400">Free</span>}
             {portTrace.cableIds.length > 0 && <CircuitTracePanel title="Port trace" trace={portTrace} indexes={indexes}
@@ -657,6 +693,11 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               </button>
             </div>
 
+            <div className="device-brief"><b>U{selectedDevice.startU}{selectedDevice.uHeight>1?'–'+(selectedDevice.startU+selectedDevice.uHeight-1):''}</b>
+              <span>{selectedDevice.face}</span><span>{Number(((selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0)+extraWatts(selectedDevice)).toFixed(2))} W</span>
+            </div>
+            <HardwareEditor key={selectedDevice.instanceId} id={selectedDevice.instanceId}/>
+            <details className="inspector-fold space-y-2"><summary>Placement & dimensions</summary>
             {/* Placement & Physical Specs */}
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
@@ -674,7 +715,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
                 <div className="text-xs text-[var(--text-muted)]">Power</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
-                  {selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0} W
+                  {Number(((selectedDevice.powerWatts ?? selectedDeviceCatalog?.powerWatts ?? 0)+extraWatts(selectedDevice)).toFixed(2))} W
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
@@ -684,18 +725,19 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                     ? `${selectedDeviceCatalog.weightKg} kg`
                     : '—'}{' '}
                   /{' '}
-                  {selectedDeviceCatalog?.depthMm !== undefined
+                  {chassis(selectedDevice).depth ? chassis(selectedDevice).depth+' mm' : selectedDeviceCatalog?.depthMm !== undefined
                     ? `${selectedDeviceCatalog.depthMm} mm`
                     : '—'}
                 </div>
               </div>
             </div>
 
-            {/* Editable Metadata */}
+            <PhysicalDetails hw={chassis(selectedDevice)} item={selectedDeviceCatalog} override={chassis(selectedDevice).depth} />
+
+            </details>
+            <details className="inspector-fold"><summary>Identity & network</summary>
             <div className="space-y-2 rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2.5">
-              <div className="text-xs uppercase tracking-wider text-[var(--text-muted)] font-semibold">
-                Metadata
-              </div>
+
               <div className="space-y-1.5">
                 <label className="block">
                   <span className="text-xs text-[var(--text-muted)] block mb-0.5">Custom Label</span>
@@ -713,6 +755,14 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                   />
                 </label>
 
+                {(['hostname','ipAddress','macAddress'] as const).map((key,i)=>{
+                  const d=selectedDevice as import('../../../core/persistence/schemas').DeviceInstance;
+                  return <label key={key} className="block">{['Hostname','IP address','MAC address'][i]}
+                    <input className="w-full rounded border border-[var(--border-color)] p-1 bg-[var(--bg-inset)]"
+                      maxLength={[255,100,64][i]} value={d[key]??(i===1?d.ip:i===2?d.mac:'')??''}
+                      onChange={e=>updateDeviceMetadata(d.instanceId,{[key]:e.target.value||undefined})}/>
+                  </label>;
+                })}
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
                     <span className="text-xs text-[var(--text-muted)] block mb-0.5">Asset Tag</span>
@@ -764,6 +814,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               </div>
             </div>
 
+            </details>
             {/* Active Port Circuit Trace Result */}
             {activePortTrace && (
               <CircuitTracePanel
@@ -822,11 +873,15 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                             </span>
                             {firstCable && (
                               <span className="text-xs font-mono text-[var(--text-muted)] truncate">
-                                {firstCable.id}
+                                {cableLabel(firstCable.id)}
                               </span>
                             )}
                           </div>
                         </div>
+                        {canConnect && !isOccupied && !pending &&
+                          <button className="wire-action" onClick={()=>engineBridge.emit('cabling:start',{endpoint:{
+                            rackId:selectedDevice.rackId, deviceInstanceId:selectedDevice.instanceId, portId:port.id, face,
+                          }})}>Connect</button>}
                         <button
                           type="button"
                           onClick={() =>
@@ -857,17 +912,19 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
             {/* Cable Header */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-[var(--accent)] font-semibold">
-                  <Cable className="w-3.5 h-3.5" />
-                  <span>Cable Inspector</span>
-                </div>
+                <span className="inline-block w-6 h-1.5 rounded-full" style={{background:selectedCable.color}}/>
                 <h3 className="text-sm font-mono font-semibold text-[var(--text-primary)] mt-0.5 break-all">
-                  {selectedCable.id}
+                  <span title={selectedCable.id}>{cableLabel(selectedCable.id)}</span>
                 </h3>
                 <div className="text-xs text-[var(--text-muted)] capitalize">
                   {selectedCable.category} · {selectedCable.routingStyle}
                 </div>
               </div>
+              <div className="flex flex-col gap-1">
+              {canConnect && selectedCable.category!=='power' && selectedCable.from.face===activeFace && selectedCable.to.face===activeFace &&
+                selectedCable.from.deviceInstanceId!==selectedCable.to.deviceInstanceId &&
+                <button className="wire-action" title="Smart Patch · another pair on these devices"
+                  onClick={()=>engineBridge.emit('cabling:smart',{cable:selectedCable})}><Cable size={14}/>Connect</button>}
               <button
                 type="button"
                 onClick={() => executeCommand(new RemoveCableCommand(selectedCable.id))}
@@ -877,6 +934,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 <Scissors className="w-3.5 h-3.5" />
                 <span>Disconnect</span>
               </button>
+              </div>
             </div>
 
             <div className="connection-pair">
@@ -884,26 +942,25 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 const title = endpointTitle(ep,indexes);
                 return <button key={index} onClick={() => panToDevice(ep.rackId,ep.deviceInstanceId)}
                   title={title.model+' / '+title.port}>
+                  <small className="text-[var(--text-muted)]">U{indexes.deviceById.get(ep.deviceInstanceId)?.startU} · {ep.face}</small>
                   <strong>{title.model}</strong>
                   <span>{title.port}</span>
                 </button>;
               })}
             </div>
             <RouteControls cable={selectedCable}/>
-            {/* Cable Properties */}
+            <details className="inspector-fold space-y-2"><summary>Routing style & color</summary>
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
                 <div className="text-xs text-[var(--text-muted)]">Category</div>
                 <div className="font-semibold text-[var(--text-primary)] capitalize">{selectedCable.category}</div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
-                <div className="text-xs text-[var(--text-muted)]">Cable length</div>
+                <div className="text-xs text-[var(--text-muted)]">{selectedCable.purchaseLengthMeters!=null?'Purchase length':'Saved length'}</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {selectedCable.purchaseLengthMeters != null
                     ? `${selectedCable.purchaseLengthMeters} m`
-                    : selectedCable.lengthMeters !== undefined
-                      ? `${selectedCable.lengthMeters} m`
-                      : 'Auto'}
+                    : selectedCable.lengthMeters ? selectedCable.lengthMeters+' m' : '—'}
                 </div>
               </div>
               <div className="rounded bg-[var(--bg-surface)] border border-[var(--border-color)] p-2">
@@ -964,12 +1021,15 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
               ))}
             </div>
 
-            {/* Endpoints */}
+            </details>
+            <details className="inspector-fold"><summary>Endpoint details & ID</summary>
+            {selectedCable.id!==cableLabel(selectedCable.id) && <code className="break-all select-text">{selectedCable.id}</code>}
             <div className="space-y-1.5">
               {renderEndpointSummary('From Endpoint', selectedCable.from)}
               {renderEndpointSummary('To Endpoint', selectedCable.to)}
             </div>
 
+            </details>
             {/* Live Circuit Trace */}
             {selectedCableTrace && (
               <CircuitTracePanel
@@ -996,6 +1056,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
 
       {/* Active Rack Engineering Summary */}
       <div className="p-3 space-y-3" style={{ order: analysis ? -1 : 0 }} data-testid="engineering-summary">
+        {analysis && <DesignReview baseline={engineeringChecks.issues} onFocus={handleIssueClick}/>}
         {analysis && activeRack && <EngineeringPanel key={activeRack.id} rackId={activeRack.id}/>}
         <button
           type="button"
@@ -1105,7 +1166,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                 </div>
               ) : (
                 <div className="space-y-1 max-h-64 overflow-y-auto pr-0.5">
-                  {filteredIssues.map((issue) => {
+                  {filteredIssues.slice(0,limit).map((issue) => {
                     const SeverityIcon =
                       issue.severity === 'error'
                         ? AlertCircle
@@ -1144,6 +1205,7 @@ const SingleInspector: React.FC<ContextualInspectorProps> = ({ className = '', a
                       </button>
                     );
                   })}
+                  {filteredIssues.length>limit&&<button className="text-[var(--accent)]" onClick={()=>setLimit(n=>n+40)}>Show more findings</button>}
                 </div>
               )}
             </div>

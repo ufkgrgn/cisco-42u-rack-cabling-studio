@@ -1,3 +1,4 @@
+import {ProjectTabs} from '../components/ProjectTabs';
 import { Search as FieldSearch, ScanLine } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import {
@@ -211,6 +212,7 @@ export const FieldMobileShell: React.FC<FieldMobileShellProps> = ({
           </div>
         )}
       </header>
+      <ProjectTabs/>
 
       {/* Main Scrollable Pane */}
       <main

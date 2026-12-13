@@ -1,3 +1,4 @@
+import { mechanics } from '../../core/catalog/mechanics';
 import * as THREE from 'three';
 import type { DeviceCategory, PortType, RackModel } from '../../core/types';
 import { computeParametricPortGeometry } from '../../core/catalog/faceplateLayout';
@@ -540,9 +541,15 @@ export function buildRacksAndDevices3D(
       devicePlacementsById.set(dev.instanceId, devPlacement);
 
       const chassisW = devPlacement.chassisWidthM * WORLD_SCALE;
-      const chassisH = Math.max(0.12, devPlacement.chassisHeightM * WORLD_SCALE - 0.015);
+      const profile = mechanics(catalogItem);
+      // The mounting envelope still anchors the ports and cable endpoints.
+      const chassisH = devPlacement.bodyHeightM
+        ? devPlacement.bodyHeightM * WORLD_SCALE
+        : Math.max(0.12, devPlacement.chassisHeightM * WORLD_SCALE - 0.015);
       const chassisD = devPlacement.chassisDepthM * WORLD_SCALE;
-      const innerChassisW = Math.max(0.2, chassisW - 0.4);
+      const innerChassisW = devPlacement.bodyWidthM
+        ? devPlacement.bodyWidthM * WORLD_SCALE
+        : Math.max(0.2, chassisW - 0.4);
       const centerZ = (devPlacement.frontZ + devPlacement.rearZ) / 2;
       const category: DeviceCategory = catalogItem?.category ?? 'switch';
 
@@ -609,10 +616,7 @@ export function buildRacksAndDevices3D(
       rackGroup.add(deviceGroup);
 
       // Depth overflow detection & translucent crimson rear protrusion warning volume
-      const deviceDepthMm =
-        typeof catalogItem?.depthMm === 'number' && Number.isFinite(catalogItem.depthMm) && catalogItem.depthMm > 0
-          ? catalogItem.depthMm
-          : 450;
+      const deviceDepthMm = devPlacement.chassisDepthM*1000;
       const rackDepthMm = rack.depthMm > 0 ? rack.depthMm : 1000;
 
       if (deviceDepthMm > rackDepthMm) {
@@ -677,10 +681,25 @@ export function buildRacksAndDevices3D(
       });
       const allPorts = [...frontPorts, ...rearPorts];
 
+      // Share the existing instanced housing batch, including the fan grilles.
+      const side=dev.face==='rear'?1:-1;
+      const back=side===1?devPlacement.frontZ:devPlacement.rearZ;
+      if(profile)for(const bay of profile.bays){
+        const x=devPlacement.centerX+side*(bay.x-.5)*innerChassisW;
+        const width=bay.width*innerChassisW;
+        const block=(dx:number,y:number,w:number,h:number,z:number,color:number)=>portInstances.push({
+          position:new THREE.Vector3(x+dx,devPlacement.centerY+y,back+side*z),
+          scale:new THREE.Vector3(w,h,.012),color:new THREE.Color(color)});
+        block(0,0,width,chassisH*.88,.007,0x657481);
+        block(0,0,width*.85,chassisH*.72,.014,0x141c23);
+        if(bay.kind==='Fan')for(let i=-3;i<=3;i++)block(0,i*.038,width*(.78-.025*i*i),.013,.024,0x86949f);
+        else block(0,-chassisH*.32,width*.7,.023,.025,0xb5c1cb);
+      }
       for (const port of allPorts) {
-        const portX = devPlacement.centerX + (port.xPct - 0.5) * chassisW;
+        const rear=profile?(port.facing==='rear')!==(dev.face==='rear'):port.facing==='rear';
+        const portX = devPlacement.centerX + (port.xPct - 0.5) * (profile?innerChassisW:chassisW)*(profile&&rear?-1:1);
         const portY = devPlacement.centerY + (0.5 - port.yPct) * chassisH;
-        const isRearPort = port.facing === 'rear';
+        const isRearPort = rear;
         const portZ = isRearPort ? devPlacement.rearZ - 0.025 : devPlacement.frontZ + 0.025;
         const portW = Math.max(0.05, port.widthPct * chassisW * 0.9);
         const portH = Math.max(0.05, port.heightPct * chassisH * 0.85);
